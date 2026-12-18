@@ -15,3 +15,11 @@ Voir `pc/README.md` pour l'installation sur PC.
 3. Brancher l'adaptateur BLE sur la prise OBD, mettre le contact, puis **Connecter l'adaptateur**.
 
 Le bouton **Mode simulation** permet de tester sans voiture.
+
+## Nouveautés
+
+- **Test moteur guidé** : mesure les corrections carburant au ralenti puis à 2 500 tr/min et donne la cause la plus probable (prise d'air, manque d'essence, MAF, un seul banc…).
+- **Codes en attente** (mode 07) en plus des codes confirmés, avec explication en français, causes fréquentes sur 1GR-FE et quoi vérifier en premier.
+- **Données au moment du défaut** (freeze frame, mode 02) : régime, température, corrections… au moment où le code a été enregistré.
+
+Le fichier `diag.js` contient ce module commun ; une copie identique est dans `pc/static/diag.js`.

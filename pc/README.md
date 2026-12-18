@@ -67,3 +67,8 @@ Seuls les paramètres que la voiture fournit réellement sont affichés.
   ou fais regarder un passager.
 - Débrancher l'adaptateur quand la voiture reste garée longtemps (il consomme un peu la batterie).
 - L'application ne modifie rien dans le calculateur, sauf l'effacement des codes défaut (sur confirmation).
+
+## 7. Diagnostic avancé
+
+- **Test moteur guidé** : moteur chaud, voiture à l'arrêt. 60 s de ralenti puis 30 s à 2 500 tr/min ; l'application compare les corrections et donne la cause probable.
+- **Lire les codes** affiche les codes confirmés **et en attente**, en français, et les **données figées** au moment du défaut.

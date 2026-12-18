@@ -97,12 +97,22 @@
   </section>
 
   <section class="card">
+    <h2>Test moteur guidé</h2>
+    <div id="guided"></div>
+  </section>
+
+  <section class="card">
     <h2>Codes défaut</h2>
     <div class="btns" style="margin:0 0 8px">
       <button id="btnDtc" disabled>Lire les codes</button>
       <button id="btnClr" disabled>Effacer</button>
     </div>
     <div id="dtcList"><small>Connecte l'adaptateur pour lire les codes.</small></div>
+  </section>
+
+  <section class="card">
+    <h2>Données au moment du défaut</h2>
+    <div id="freeze"><small>Lues en même temps que les codes défaut.</small></div>
   </section>
 
   <section class="card">
@@ -116,6 +126,7 @@
   </section>
 </main>
 
+<script src="diag.js"></script>
 <script>
 "use strict";
 /* ======================= Paramètres OBD (mode 01) ======================= */
@@ -197,8 +208,9 @@ class BleTransport {
 }
 
 /* ======================= Transport simulé (émule un ELM327) ======================= */
+let simTarget=null; // "idle" | "2500" | null (piloté par le test guidé)
 class SimTransport {
-  constructor(){ this.t0=Date.now(); this.dtc=["0171","0300"]; }
+  constructor(){ this.t0=Date.now(); this.dtc=["0171","0300"]; this.pending=["0174"]; }
   async open(){ log("Simulation : Prado 2008 4.0, banc 1 pauvre, 2 codes défaut"); }
   async send(cmd){
     await sleep(15);
@@ -212,13 +224,24 @@ class SimTransport {
     if(cmd==="0100") return "41001F9F9983"; if(cmd==="0120") return "412000000001";
     if(cmd==="0140") return "414000000000";
     if(cmd==="03") return "43"+this.dtc.join("").padEnd(12,"0");
-    if(cmd==="04"){ this.dtc=[]; return "44"; }
+    if(cmd==="04"){ this.dtc=[]; this.pending=[]; return "44"; }
+    if(cmd==="07") return "47"+this.pending.join("").padEnd(12,"0");
+    if(cmd.startsWith("02")&&cmd.length===6){
+      if(!this.dtc.length) return "NO DATA";
+      const ff={0x02:"0171",0x0C:h(2450*4,4),0x0D:h(64),0x05:h(87+40),0x04:h(42*2.55),0x11:h(18*2.55),
+        0x10:h(1450,4),0x0F:h(78),0x0E:h((24+64)*2),0x06:h(128+4*1.28),0x07:h(128+18*1.28),0x08:h(128),0x09:h(128+2*1.28)};
+      const fp=parseInt(cmd.slice(2,4),16);
+      return ff[fp]!==undefined?"42"+h(fp)+"00"+ff[fp]:"NO DATA";
+    }
     const pid=parseInt(cmd.slice(2),16);
-    const rpm=700+d*2600+r(-40,40), coolant=Math.min(92,30+t*.6);
+    let rpm=700+d*2600+r(-40,40); const coolant=Math.max(80,Math.min(92,30+t*.6));
+    if(simTarget==="idle") rpm=720+r(-25,25); else if(simTarget==="2500") rpm=2500+r(-60,60);
+    // prise d'air simulée sur le banc 1 : très pauvre au ralenti, presque normal en montant
+    const lean1=Math.max(3,16-(rpm-700)/150);
     const o2=()=>0.45+0.4*Math.sin(t*3+Math.random());
-    const vals={0x0C:h(rpm*4,4),0x0D:h(d*110),0x05:h(coolant+40),0x04:h((20+d*55)*2.55),
-      0x11:h((12+d*50)*2.55),0x0F:h(78),0x10:h((3.8+d*60)*100,4),0x0E:h((12+d*18+64)*2),
-      0x06:h(128+r(-3,5)*1.28),0x07:h(128+r(13,15)*1.28),0x08:h(128+r(-3,3)*1.28),0x09:h(128+1.28),
+    const vals={0x0C:h(rpm*4,4),0x0D:h(simTarget?0:d*110),0x05:h(coolant+40),0x04:h((20+d*55)*2.55),
+      0x11:h((simTarget==="idle"?16:simTarget==="2500"?22:12+d*50)*2.55),0x0F:h(78),0x10:h((simTarget?3.8+(rpm-700)*0.004:3.8+d*60)*100,4),0x0E:h((12+d*18+64)*2),
+      0x06:h(128+r(-2,3)*1.28),0x07:h(128+lean1*1.28),0x08:h(128+r(-3,3)*1.28),0x09:h(128+1.28),
       0x14:h(o2()*200)+"FF",0x15:h(0.7*200)+"FF",0x18:h(o2()*200)+"FF",0x19:h(0.7*200)+"FF",
       0x1F:h(t,4)};
     return vals[pid]!==undefined ? "41"+h(pid)+vals[pid] : "NO DATA";
@@ -244,16 +267,29 @@ function bytesFor(resp, mode, pid){
 function decodeDtc(hex){
   return ["P","C","B","U"][parseInt(hex[0],16)>>2] + (parseInt(hex[0],16)&3) + hex.slice(1);
 }
-function parseDtcs(resp){
+function parseDtcs(resp, head="43"){
   const codes=new Set();
   let all=hexLines(resp).filter(l=>l.length>3).join("").toUpperCase(); // ignore la ligne de longueur CAN (ex. "00A")
   // En CAN : 43 + nombre de codes ; en K-line : 43 + 3 codes par ligne
   for(const l of (isCan?[all]:hexLines(resp).map(s=>s.toUpperCase()))){
-    let i=l.indexOf("43"); if(i<0) continue;
+    let i=l.indexOf(head); if(i<0) continue;
     let s=l.slice(i+2); if(isCan) s=s.slice(2);
     for(let j=0;j+3<s.length;j+=4){ const c=s.substr(j,4); if(c!=="0000") codes.add(decodeDtc(c)); }
   }
   return [...codes];
+}
+
+async function readFreeze(){
+  const r=bytesFor(await T.send("020200",4000),2,0x02);
+  if(!r||r.length<3||(r[1]===0&&r[2]===0)) return null;
+  const dtc=decodeDtc(r.slice(1,3).map(x=>x.toString(16).toUpperCase().padStart(2,"0")).join(""));
+  const values={};
+  for(const k of PradoDiag.FREEZE_KEYS){
+    const p=PIDS.find(x=>x.k===k); if(!p||!supported.has(p.pid)) continue;
+    try{ const b=bytesFor(await T.send("02"+p.pid.toString(16).toUpperCase().padStart(2,"0")+"00",3000),2,p.pid);
+         if(b&&b.length>1) values[k]=+p.f(b.slice(1)).toFixed(2); }catch(e){}
+  }
+  return {dtc, values};
 }
 
 async function initElm(){
@@ -336,6 +372,7 @@ const fmt=v=>v==null?"–":Math.abs(v)>=100?Math.round(v):(+v).toFixed(Math.abs(
 const col=(g,v)=>((g.bad!=null&&v>=g.bad)||(g.lowBad!=null&&v<g.lowBad))?"#ef5b5b":(g.warn!=null&&v>=g.warn)?"#f5b84b":"#3ecf8e";
 
 function render(v){
+  if(typeof guided!=="undefined") guided.tick(v);
   for(const g of GAUGES){const x=v[g.k];document.getElementById("gv_"+g.k).textContent=fmt(x);
     const p=x==null?.001:Math.max(.001,Math.min(1,(x-g.min)/(g.max-g.min)));
     const a=document.getElementById("ga_"+g.k);a.setAttribute("d",arc(p));a.setAttribute("stroke",x==null?"#262c36":col(g,x));}
@@ -429,9 +466,18 @@ document.getElementById("btnLog").onclick=()=>{
   if(rec) stopRec(); else { rec=[]; b.textContent="■ Arrêter et exporter"; b.className="rec"; log("Enregistrement démarré"); }
 };
 document.getElementById("btnDtc").onclick=()=>withPause(async()=>{
-  const el=document.getElementById("dtcList"); el.innerHTML="<small>Lecture…</small>";
-  try{ const r=await T.send("03",5000); const c=parseDtcs(r);
-    el.innerHTML=c.length?c.map(x=>`<div class="code"><b>${x}</b><span>Cherche « ${x} Prado 1GR-FE »</span></div>`).join(""):'<span class="none">Aucun code défaut.</span>';
+  const el=document.getElementById("dtcList"), fz=document.getElementById("freeze");
+  el.innerHTML="<small>Lecture…</small>";
+  try{
+    const conf=parseDtcs(await T.send("03",5000),"43");
+    let pend=[]; try{ pend=parseDtcs(await T.send("07",5000),"47").filter(c=>!conf.includes(c)); }catch(e){}
+    el.innerHTML=(conf.length||pend.length)
+      ? conf.map(c=>PradoDiag.dtcHtml(c,"confirmé")).join("")+pend.map(c=>PradoDiag.dtcHtml(c,"en attente")).join("")
+        +(pend.length?'<small>« En attente » : défaut détecté une fois, le voyant ne s\'allume pas encore.</small>':"")
+      : '<span class="none">Aucun code défaut (ni confirmé, ni en attente).</span>';
+    fz.innerHTML="<small>Lecture…</small>";
+    let ff=null; try{ ff=await readFreeze(); }catch(e){}
+    fz.innerHTML=PradoDiag.freezeHtml(ff, META);
   }catch(e){ el.textContent="Échec : "+e.message; }
 });
 document.getElementById("btnClr").onclick=()=>{
@@ -440,6 +486,8 @@ document.getElementById("btnClr").onclick=()=>{
     catch(e){ document.getElementById("dtcList").textContent="Échec : "+e.message; } });
 };
 if(!navigator.bluetooth) document.getElementById("noBle").style.display="block";
+const guided=new PradoDiag.GuidedTest({el:document.getElementById("guided"),
+  onSimTarget:t=>{ if(T instanceof SimTransport) simTarget=t; }});
 </script>
 </body>
 </html>

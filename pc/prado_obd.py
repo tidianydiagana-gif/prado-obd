@@ -49,6 +49,27 @@ PARAMS = [
 ]
 META = {k: {"label": l, "unit": u} for k, _, l, u in PARAMS}
 
+# Données figées (mode 02, trame 00) : clé -> (PID, décodage des octets de données)
+FREEZE_PIDS = {
+    "rpm":      (0x0C, lambda b: (b[0] * 256 + b[1]) / 4),
+    "speed":    (0x0D, lambda b: b[0]),
+    "coolant":  (0x05, lambda b: b[0] - 40),
+    "load":     (0x04, lambda b: b[0] * 100 / 255),
+    "throttle": (0x11, lambda b: b[0] * 100 / 255),
+    "maf":      (0x10, lambda b: (b[0] * 256 + b[1]) / 100),
+    "intake":   (0x0F, lambda b: b[0] - 40),
+    "timing":   (0x0E, lambda b: b[0] / 2 - 64),
+    "stft1":    (0x06, lambda b: (b[0] - 128) * 100 / 128),
+    "ltft1":    (0x07, lambda b: (b[0] - 128) * 100 / 128),
+    "stft2":    (0x08, lambda b: (b[0] - 128) * 100 / 128),
+    "ltft2":    (0x09, lambda b: (b[0] - 128) * 100 / 128),
+}
+
+
+def decode_dtc(b0, b1):
+    return "PCBU"[b0 >> 6] + str((b0 >> 4) & 3) + f"{b0 & 0xF:X}{b1:02X}"
+
+
 LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
 
 
@@ -114,6 +135,8 @@ class SimSource:
         self.t0 = time.time()
         self.dtcs = [("P0171", "System Too Lean (Bank 1)"),
                      ("P0300", "Random/Multiple Cylinder Misfire Detected")]
+        self.pending = [("P0174", "System Too Lean (Bank 2)")]
+        self.target = None  # "idle" | "2500" | None, piloté par le test guidé
 
     def connected(self):
         return True
@@ -126,14 +149,19 @@ class SimSource:
         drive = (math.sin(t / 20) + 1) / 2            # 0..1 : phases d'accélération
         rpm = 700 + drive * 2600 + random.uniform(-40, 40)
         speed = max(0, drive * 110 + random.uniform(-2, 2))
-        coolant = min(92, 30 + t * 0.6) + random.uniform(-0.5, 0.5)
+        throttle, maf = 12 + drive * 50, 3.8 + drive * 60
+        if self.target:
+            rpm = (720 if self.target == "idle" else 2500) + random.uniform(-25, 25)
+            speed, throttle, maf = 0, (16 if self.target == "idle" else 22), 3.8 + (rpm - 700) * 0.004
+        coolant = max(80, min(92, 30 + t * 0.6)) + random.uniform(-0.5, 0.5)
+        lean1 = max(3, 16 - (rpm - 700) / 150)  # prise d'air simulée sur le banc 1
         o2 = lambda: round(0.45 + 0.4 * math.sin(t * 3 + random.random()), 2)
         return {
             "rpm": round(rpm), "speed": round(speed), "coolant": round(coolant, 1),
-            "load": round(20 + drive * 55, 1), "throttle": round(12 + drive * 50, 1),
-            "intake": round(38 + random.uniform(-1, 1), 1), "maf": round(3.8 + drive * 60, 1),
+            "load": round(20 + drive * 55, 1), "throttle": round(throttle, 1),
+            "intake": round(38 + random.uniform(-1, 1), 1), "maf": round(maf, 1),
             "timing": round(12 + drive * 18, 1),
-            "stft1": round(random.uniform(-3, 5), 1), "ltft1": round(14 + random.uniform(-1, 1), 1),
+            "stft1": round(random.uniform(-2, 3), 1), "ltft1": round(lean1, 1),
             "stft2": round(random.uniform(-3, 3), 1), "ltft2": round(1 + random.uniform(-1, 1), 1),
             "o2_b1s1": o2(), "o2_b1s2": round(0.7 + random.uniform(-0.03, 0.03), 2),
             "o2_b2s1": o2(), "o2_b2s2": round(0.7 + random.uniform(-0.03, 0.03), 2),
@@ -144,8 +172,18 @@ class SimSource:
     def get_dtc(self):
         return list(self.dtcs)
 
+    def get_pending(self):
+        return list(self.pending)
+
+    def get_freeze(self):
+        if not self.dtcs:
+            return None
+        return {"dtc": "P0171", "values": {"rpm": 2450, "speed": 64, "coolant": 87, "load": 42.0,
+                "throttle": 18.0, "maf": 14.5, "intake": 38, "timing": 24.0,
+                "stft1": 3.9, "ltft1": 18.0, "stft2": 0.0, "ltft2": 2.3}}
+
     def clear_dtc(self):
-        self.dtcs = []
+        self.dtcs, self.pending = [], []
         return True
 
     def info(self):
@@ -208,6 +246,34 @@ class ObdSource:
     def get_dtc(self):
         r = self.conn.query(self.obd.commands.GET_DTC)
         return [] if r.is_null() else [(c, d) for c, d in r.value]
+
+    def get_pending(self):
+        r = self.conn.query(self.obd.commands.GET_CURRENT_DTC)
+        return [] if r.is_null() else [(c, d) for c, d in r.value]
+
+    def _raw(self, cmd_hex):
+        """Envoie une commande OBD brute, renvoie les octets de données (sans l'en-tête mode/PID)."""
+        from obd import OBDCommand
+        n = len(cmd_hex) // 2
+        c = OBDCommand("RAW_" + cmd_hex, "raw", cmd_hex.encode(), 0,
+                       lambda msgs: bytes(msgs[0].data[n:]) if msgs and msgs[0].data else None)
+        r = self.conn.query(c, force=True)
+        return None if r.is_null() else r.value
+
+    def get_freeze(self):
+        """Données figées au moment du défaut (mode 02, trame 00)."""
+        b = self._raw("020200")
+        if not b or len(b) < 2 or (b[0] == 0 and b[1] == 0):
+            return None
+        values = {}
+        for key, (pid, fn) in FREEZE_PIDS.items():
+            try:
+                d = self._raw(f"02{pid:02X}00")
+                if d:
+                    values[key] = round(float(fn(d)), 2)
+            except Exception:
+                pass
+        return {"dtc": decode_dtc(b[0], b[1]), "values": values}
 
     def clear_dtc(self):
         self.conn.query(self.obd.commands.CLEAR_DTC)
@@ -320,8 +386,20 @@ def create_app(engine):
     @app.get("/api/dtc")
     def dtc():
         with engine.lock:
-            codes = engine.src.get_dtc()
-        return jsonify([{"code": c, "desc": d} for c, d in codes])
+            conf = engine.src.get_dtc()
+            pend = [x for x in engine.src.get_pending() if x[0] not in {c for c, _ in conf}]
+            try:
+                freeze = engine.src.get_freeze()
+            except Exception:
+                freeze = None
+        return jsonify({"confirmed": [c for c, _ in conf], "pending": [c for c, _ in pend],
+                        "freeze": freeze})
+
+    @app.post("/api/sim/target")
+    def sim_target():
+        if hasattr(engine.src, "target"):
+            engine.src.target = (request.json or {}).get("target")
+        return jsonify({"ok": True})
 
     @app.post("/api/dtc/clear")
     def dtc_clear():

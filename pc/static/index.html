@@ -29,8 +29,9 @@
   .al.info{background:#15243a;border-color:var(--acc)} .al.warn{background:#3a2e15;border-color:var(--warn)}
   .al.danger{background:#3d1b1b;border-color:var(--bad)}
   .none{color:var(--ok)}
-  .trims{grid-column:span 6} .o2{grid-column:span 6} .tiles{grid-column:span 7} .dtc{grid-column:span 5}
-  @media(max-width:900px){.trims,.o2,.tiles,.dtc{grid-column:span 12}}
+  .trims{grid-column:span 6} .o2{grid-column:span 6} .tiles{grid-column:span 7} .dtc{grid-column:span 5} .guided{grid-column:span 6} .freeze{grid-column:span 6}
+  .btns{display:flex;gap:8px} button.pri{background:var(--acc);color:#fff} .tile .u{margin-left:3px}
+  @media(max-width:900px){.trims,.o2,.tiles,.dtc,.guided,.freeze{grid-column:span 12}}
   .trow{display:grid;grid-template-columns:120px 1fr 72px;align-items:center;gap:10px;margin:8px 0}
   .bar{position:relative;height:14px;background:#0b0e12;border-radius:7px}
   .bar .mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--mut)}
@@ -93,8 +94,19 @@
     <div id="dtcList"><small>Clique sur « Lire les codes ».</small></div>
     <small>Note toujours les codes avant de les effacer : l'effacement remet aussi à zéro les moniteurs anti-pollution.</small>
   </section>
+  <section class="card guided">
+    <h2>Test moteur guidé</h2>
+    <div id="guided"></div>
+  </section>
+
+  <section class="card freeze">
+    <h2>Données au moment du défaut</h2>
+    <div id="freeze"><small>Lues en même temps que les codes défaut.</small></div>
+  </section>
+
 </main>
 
+<script src="/static/diag.js"></script>
 <script>
 const GAUGES = [
   {k:"rpm", l:"Régime", u:"tr/min", min:0, max:6500, warn:5200},
@@ -105,7 +117,7 @@ const GAUGES = [
 ];
 const O2KEYS = ["o2_b1s1","o2_b1s2","o2_b2s1","o2_b2s2"];
 const O2COL = ["#4ea1ff","#9ab8e0","#f5b84b","#e8cf9c"];
-let META = {}, SUPPORTED = [];
+let META = {}, SUPPORTED = [], SOURCE = "";
 const hist = Object.fromEntries(O2KEYS.map(k=>[k,[]]));
 
 function arc(p){ // p 0..1 → path d'un arc de 240°
@@ -129,6 +141,7 @@ function fmt(v){ if(v===undefined||v===null) return "–"; return Math.abs(v)>=1
 
 function render(d){
   const v = d.values||{};
+  guided.tick(v);
   const c = document.getElementById("conn");
   if(d.error){ c.textContent=d.error; c.className="pill bad"; } else { c.textContent="connecté · "+(d.ts||"").slice(11); c.className="pill ok"; }
   document.getElementById("rate").textContent = d.rate? d.rate+" lectures/s":"";
@@ -179,7 +192,7 @@ function drawO2(now){
 
 async function init(){
   const m = await (await fetch("/api/meta")).json();
-  META=m.params; SUPPORTED=m.supported;
+  META=m.params; SUPPORTED=m.supported; SOURCE=m.source;
   document.getElementById("src").textContent = m.source;
   document.getElementById("proto").textContent = m.info?.protocol ? m.info.protocol + (m.info.vin? " · VIN "+m.info.vin:"") : "";
   document.getElementById("o2leg").innerHTML = O2KEYS.map((k,i)=>SUPPORTED.includes(k)?`<i style="background:${O2COL[i]}"></i>${META[k].label}`:"").join("");
@@ -195,11 +208,17 @@ document.getElementById("logBtn").onclick = async ()=>{
   if(on && r.file) alert("Trajet enregistré : logs/"+r.file);
 };
 document.getElementById("readDtc").onclick = async ()=>{
-  const el=document.getElementById("dtcList"); el.innerHTML="<small>Lecture…</small>";
-  const codes = await (await fetch("/api/dtc")).json();
-  el.innerHTML = codes.length? codes.map(c=>`<div class="code"><b>${c.code}</b><span>${c.desc||"(description inconnue, cherche le code + « Prado 1GR-FE »)"}</span></div>`).join("")
-    : '<span class="none">Aucun code défaut enregistré.</span>';
+  const el=document.getElementById("dtcList"), fz=document.getElementById("freeze");
+  el.innerHTML="<small>Lecture…</small>"; fz.innerHTML="<small>Lecture…</small>";
+  const r = await (await fetch("/api/dtc")).json();
+  el.innerHTML = (r.confirmed.length||r.pending.length)
+    ? r.confirmed.map(c=>PradoDiag.dtcHtml(c,"confirmé")).join("")+r.pending.map(c=>PradoDiag.dtcHtml(c,"en attente")).join("")
+      +(r.pending.length?"<small>« En attente » : défaut détecté une fois, le voyant ne s'allume pas encore.</small>":"")
+    : '<span class="none">Aucun code défaut (ni confirmé, ni en attente).</span>';
+  fz.innerHTML = PradoDiag.freezeHtml(r.freeze, META);
 };
+const guided = new PradoDiag.GuidedTest({el:document.getElementById("guided"),
+  onSimTarget: t => { if(SOURCE==="Simulation") fetch("/api/sim/target",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({target:t})}); }});
 document.getElementById("clearDtc").onclick = async ()=>{
   if(!confirm("Effacer les codes défaut ?\n\nAs-tu bien noté les codes ? Le voyant s'éteindra, mais reviendra si le problème est toujours là. À faire contact mis, moteur arrêté.")) return;
   const r = await (await fetch("/api/dtc/clear",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirm:true})})).json();
