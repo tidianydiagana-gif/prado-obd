@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0e1116">
+<title>Prado OBD</title>
+<!-- Prado OBD (iPhone / BLE) — Tidiany Alassane Diagana -->
+<style>
+  :root{--bg:#0e1116;--card:#171b22;--line:#262c36;--txt:#e7ebf0;--mut:#8b95a5;
+        --ok:#3ecf8e;--warn:#f5b84b;--bad:#ef5b5b;--acc:#4ea1ff}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 -apple-system,system-ui,sans-serif;
+       padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 14px;border-bottom:1px solid var(--line)}
+  .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  h1{font-size:18px;margin:0;font-weight:650}
+  .pill{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--line);color:var(--mut)}
+  .pill.ok{background:#173a2b;color:var(--ok)} .pill.bad{background:#3d1b1b;color:var(--bad)}
+  .sp{flex:1}
+  button{background:var(--line);color:var(--txt);border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:550}
+  button.pri{background:var(--acc);color:#fff} button.rec{background:#3d1b1b;color:#ffb3b3}
+  button:disabled{opacity:.4}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  main{padding:12px;display:grid;gap:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+  .card h2{font-size:12px;margin:0 0 8px;color:var(--mut);font-weight:550;text-transform:uppercase;letter-spacing:.05em}
+  .gauges{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .g{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 6px 10px;text-align:center}
+  .g svg{width:100%;max-width:170px}
+  .g .v{font-size:26px;font-weight:700;margin-top:-30px;font-variant-numeric:tabular-nums}
+  .g .l{color:var(--mut);font-size:12px}
+  .al{padding:9px 11px;border-radius:9px;margin-bottom:6px;border-left:4px solid;font-size:14px}
+  .al.info{background:#15243a;border-color:var(--acc)} .al.warn{background:#3a2e15;border-color:var(--warn)}
+  .al.danger{background:#3d1b1b;border-color:var(--bad)}
+  .none{color:var(--ok)}
+  .trow{display:grid;grid-template-columns:96px 1fr 64px;align-items:center;gap:8px;margin:8px 0;font-size:14px}
+  .bar{position:relative;height:12px;background:#0b0e12;border-radius:6px}
+  .bar .mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--mut)}
+  .bar .f{position:absolute;top:0;bottom:0;border-radius:6px}
+  .num{text-align:right;font-variant-numeric:tabular-nums}
+  canvas{width:100%;height:150px;display:block}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .tile{background:#0b0e12;border-radius:8px;padding:7px 9px}
+  .tile .l{font-size:11px;color:var(--mut)} .tile .v{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+  .tile .u{font-size:11px;color:var(--mut);margin-left:3px}
+  .code{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .code b{color:var(--warn);min-width:58px}
+  .legend{font-size:11px;color:var(--mut)} .legend i{display:inline-block;width:10px;height:3px;margin:0 4px 3px 8px}
+  small{color:var(--mut);font-size:12px}
+  #log{font:11px ui-monospace,monospace;color:var(--mut);white-space:pre-wrap;max-height:160px;overflow:auto;margin:0}
+  .warnbox{background:#3a2e15;border-radius:10px;padding:10px;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>🚙 Prado OBD</h1>
+    <span id="conn" class="pill">déconnecté</span>
+    <span class="sp"></span>
+    <small id="rate"></small>
+  </div>
+  <div class="btns" id="conRow">
+    <button id="btnConnect" class="pri">Connecter l'adaptateur</button>
+    <button id="btnSim">Mode simulation</button>
+  </div>
+  <div class="btns" id="actRow" style="display:none">
+    <button id="btnLog">● Enregistrer</button>
+    <button id="btnStop">Déconnecter</button>
+  </div>
+</header>
+
+<main>
+  <div id="noBle" class="warnbox" style="display:none">
+    Ce navigateur ne gère pas le Bluetooth. Sur iPhone, ouvre cette page dans l'app <b>Bluefy</b> (App Store).
+    Le mode simulation fonctionne partout.
+  </div>
+
+  <section class="gauges" id="gauges"></section>
+
+  <section class="card">
+    <h2>Diagnostic en direct</h2>
+    <div id="alerts"><small>En attente de données…</small></div>
+  </section>
+
+  <section class="card">
+    <h2>Corrections carburant</h2>
+    <div id="trims"><small>—</small></div>
+    <small>Normal : courte + longue entre −10 % et +10 %. Positif = mélange pauvre.</small>
+  </section>
+
+  <section class="card">
+    <h2>Sondes O2 (60 s)</h2>
+    <canvas id="o2c"></canvas>
+    <div class="legend" id="o2leg"></div>
+  </section>
+
+  <section class="card">
+    <h2>Codes défaut</h2>
+    <div class="btns" style="margin:0 0 8px">
+      <button id="btnDtc" disabled>Lire les codes</button>
+      <button id="btnClr" disabled>Effacer</button>
+    </div>
+    <div id="dtcList"><small>Connecte l'adaptateur pour lire les codes.</small></div>
+  </section>
+
+  <section class="card">
+    <h2>Tous les paramètres</h2>
+    <div class="grid" id="tiles"></div>
+  </section>
+
+  <section class="card">
+    <h2>Journal de connexion</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script>
+"use strict";
+/* ======================= Paramètres OBD (mode 01) ======================= */
+const pct = b => b[0]*100/255, trim = b => (b[0]-128)*100/128;
+const PIDS = [
+  {k:"rpm",      pid:0x0C, l:"Régime moteur",          u:"tr/min", f:b=>(b[0]*256+b[1])/4},
+  {k:"speed",    pid:0x0D, l:"Vitesse",                u:"km/h",   f:b=>b[0]},
+  {k:"coolant",  pid:0x05, l:"Température liquide",    u:"°C",     f:b=>b[0]-40},
+  {k:"load",     pid:0x04, l:"Charge moteur",          u:"%",      f:pct},
+  {k:"throttle", pid:0x11, l:"Papillon",               u:"%",      f:pct},
+  {k:"intake",   pid:0x0F, l:"Température admission",  u:"°C",     f:b=>b[0]-40},
+  {k:"maf",      pid:0x10, l:"Débit d'air (MAF)",      u:"g/s",    f:b=>(b[0]*256+b[1])/100},
+  {k:"timing",   pid:0x0E, l:"Avance allumage",        u:"°",      f:b=>b[0]/2-64},
+  {k:"stft1",    pid:0x06, l:"Correction courte B1",   u:"%",      f:trim},
+  {k:"ltft1",    pid:0x07, l:"Correction longue B1",   u:"%",      f:trim},
+  {k:"stft2",    pid:0x08, l:"Correction courte B2",   u:"%",      f:trim},
+  {k:"ltft2",    pid:0x09, l:"Correction longue B2",   u:"%",      f:trim},
+  {k:"o2_b1s1",  pid:0x14, l:"Sonde O2 B1S1",          u:"V",      f:b=>b[0]/200},
+  {k:"o2_b1s2",  pid:0x15, l:"Sonde O2 B1S2 (aval)",   u:"V",      f:b=>b[0]/200},
+  {k:"o2_b2s1",  pid:0x18, l:"Sonde O2 B2S1",          u:"V",      f:b=>b[0]/200},
+  {k:"o2_b2s2",  pid:0x19, l:"Sonde O2 B2S2 (aval)",   u:"V",      f:b=>b[0]/200},
+  ...[1,2,3,4,5,6,7,8].map(i=>({k:"af_s"+i, pid:0x33+i, l:`Sonde A/F n°${i} (courant)`, u:"mA",
+                                f:b=>(b[2]*256+b[3])/256-128})),
+  {k:"runtime",  pid:0x1F, l:"Temps depuis démarrage", u:"s",      f:b=>b[0]*256+b[1]},
+];
+const VOLT = {k:"voltage", l:"Tension batterie", u:"V"};
+const META = Object.fromEntries([...PIDS, VOLT].map(p=>[p.k,p]));
+
+/* ======================= Journal ======================= */
+const logEl = document.getElementById("log");
+function log(s){ logEl.textContent = (new Date().toLocaleTimeString()+"  "+s+"\n"+logEl.textContent).slice(0,4000); }
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+
+/* ======================= Transport Bluetooth BLE ======================= */
+// Services BLE courants des adaptateurs ELM327 (vLinker, OBDLink CX, Vgate, clones FFF0/FFE0…)
+const BLE_SERVICES = [0xfff0, 0xffe0, 0x18f0, 0xae00,
+  "e7810a71-73ae-499d-8c15-faa9aef0c3f2", "0000fff0-0000-1000-8000-00805f9b34fb"];
+
+class BleTransport {
+  constructor(){ this.buf=""; this.waiter=null; }
+  async open(){
+    this.dev = await navigator.bluetooth.requestDevice({acceptAllDevices:true, optionalServices:BLE_SERVICES});
+    log("Appareil : "+(this.dev.name||"sans nom"));
+    this.dev.addEventListener("gattserverdisconnected", ()=>{ log("Bluetooth déconnecté"); onDisconnected(); });
+    const srv = await this.dev.gatt.connect();
+    const services = await srv.getPrimaryServices();
+    for(const s of services){
+      for(const c of await s.getCharacteristics()){
+        const p=c.properties;
+        if(!this.tx && (p.write||p.writeWithoutResponse)) this.tx=c;
+        if(!this.rx && (p.notify||p.indicate)) this.rx=c;
+      }
+      if(this.tx&&this.rx) break;
+    }
+    if(!this.tx||!this.rx) throw new Error("Caractéristiques série introuvables sur cet adaptateur");
+    log("Canal série BLE : "+this.tx.uuid.slice(4,8)+" / "+this.rx.uuid.slice(4,8));
+    const dec = new TextDecoder();
+    this.rx.addEventListener("characteristicvaluechanged", e=>{
+      this.buf += dec.decode(e.target.value);
+      if(this.buf.includes(">") && this.waiter){ const w=this.waiter; this.waiter=null; w(); }
+    });
+    await this.rx.startNotifications();
+  }
+  async send(cmd, timeout=3000){
+    this.buf="";
+    const done = new Promise(r=>{ this.waiter=r; });
+    const data = new TextEncoder().encode(cmd+"\r");
+    for(let i=0;i<data.length;i+=20){
+      const chunk=data.slice(i,i+20);
+      if(this.tx.properties.writeWithoutResponse && this.tx.writeValueWithoutResponse) await this.tx.writeValueWithoutResponse(chunk);
+      else await this.tx.writeValue(chunk);
+    }
+    const t = await Promise.race([done.then(()=>false), sleep(timeout).then(()=>true)]);
+    this.waiter=null;
+    if(t) throw new Error("Pas de réponse à "+cmd);
+    return this.buf.replace(">","");
+  }
+  close(){ try{ this.dev?.gatt?.disconnect(); }catch(e){} }
+}
+
+/* ======================= Transport simulé (émule un ELM327) ======================= */
+class SimTransport {
+  constructor(){ this.t0=Date.now(); this.dtc=["0171","0300"]; }
+  async open(){ log("Simulation : Prado 2008 4.0, banc 1 pauvre, 2 codes défaut"); }
+  async send(cmd){
+    await sleep(15);
+    const t=(Date.now()-this.t0)/1000, d=(Math.sin(t/20)+1)/2, r=(a,b)=>a+Math.random()*(b-a);
+    const h=(n,len=2)=>Math.max(0,Math.round(n)).toString(16).toUpperCase().padStart(len,"0");
+    cmd=cmd.toUpperCase();
+    if(cmd.startsWith("AT")){
+      if(cmd==="ATRV") return (14.1+r(-.1,.1)).toFixed(1)+"V";
+      if(cmd==="ATDPN") return "A3"; if(cmd==="ATZ") return "ELM327 v1.5"; return "OK";
+    }
+    if(cmd==="0100") return "41001F9F9983"; if(cmd==="0120") return "412000000001";
+    if(cmd==="0140") return "414000000000";
+    if(cmd==="03") return "43"+this.dtc.join("").padEnd(12,"0");
+    if(cmd==="04"){ this.dtc=[]; return "44"; }
+    const pid=parseInt(cmd.slice(2),16);
+    const rpm=700+d*2600+r(-40,40), coolant=Math.min(92,30+t*.6);
+    const o2=()=>0.45+0.4*Math.sin(t*3+Math.random());
+    const vals={0x0C:h(rpm*4,4),0x0D:h(d*110),0x05:h(coolant+40),0x04:h((20+d*55)*2.55),
+      0x11:h((12+d*50)*2.55),0x0F:h(78),0x10:h((3.8+d*60)*100,4),0x0E:h((12+d*18+64)*2),
+      0x06:h(128+r(-3,5)*1.28),0x07:h(128+r(13,15)*1.28),0x08:h(128+r(-3,3)*1.28),0x09:h(128+1.28),
+      0x14:h(o2()*200)+"FF",0x15:h(0.7*200)+"FF",0x18:h(o2()*200)+"FF",0x19:h(0.7*200)+"FF",
+      0x1F:h(t,4)};
+    return vals[pid]!==undefined ? "41"+h(pid)+vals[pid] : "NO DATA";
+  }
+  close(){}
+}
+
+/* ======================= Protocole ELM327 ======================= */
+let T=null, running=false, supported=new Set(), isCan=false;
+
+function hexLines(resp){
+  return resp.split(/[\r\n]+/).map(l=>l.trim().replace(/\s/g,"").replace(/^[0-9A-F]:/i,""))
+    .filter(l=>/^[0-9A-F]+$/i.test(l));
+}
+function bytesFor(resp, mode, pid){
+  const head=(mode+0x40).toString(16).toUpperCase()+pid.toString(16).toUpperCase().padStart(2,"0");
+  for(const l of hexLines(resp)){
+    const i=l.toUpperCase().indexOf(head);
+    if(i>=0){ const s=l.slice(i+4); const b=[]; for(let j=0;j+1<s.length;j+=2) b.push(parseInt(s.substr(j,2),16)); return b; }
+  }
+  return null;
+}
+function decodeDtc(hex){
+  return ["P","C","B","U"][parseInt(hex[0],16)>>2] + (parseInt(hex[0],16)&3) + hex.slice(1);
+}
+function parseDtcs(resp){
+  const codes=new Set();
+  let all=hexLines(resp).filter(l=>l.length>3).join("").toUpperCase(); // ignore la ligne de longueur CAN (ex. "00A")
+  // En CAN : 43 + nombre de codes ; en K-line : 43 + 3 codes par ligne
+  for(const l of (isCan?[all]:hexLines(resp).map(s=>s.toUpperCase()))){
+    let i=l.indexOf("43"); if(i<0) continue;
+    let s=l.slice(i+2); if(isCan) s=s.slice(2);
+    for(let j=0;j+3<s.length;j+=4){ const c=s.substr(j,4); if(c!=="0000") codes.add(decodeDtc(c)); }
+  }
+  return [...codes];
+}
+
+async function initElm(){
+  for(const c of ["ATZ","ATE0","ATL0","ATS0","ATH0","ATAT1","ATSP0"]){
+    try{ const r=await T.send(c, c==="ATZ"?5000:2000); log(c+" → "+r.trim().replace(/\s+/g," ")); }
+    catch(e){ log(c+" : "+e.message); }
+    if(c==="ATZ") await sleep(500);
+  }
+  log("Recherche du protocole de la voiture (jusqu'à 15 s)…");
+  const r=await T.send("0100",15000);
+  if(!bytesFor(r,1,0)) throw new Error("La voiture ne répond pas (contact mis ?) : "+r.trim());
+  const dp=(await T.send("ATDPN")).trim().replace(/^A/,"");
+  isCan = ["6","7","8","9"].includes(dp);
+  log("Protocole n°"+dp+(isCan?" (CAN)":" (K-line)"));
+  supported.clear();
+  for(const base of [0x00,0x20,0x40]){
+    const b = base===0 ? bytesFor(r,1,0) : bytesFor(await T.send("01"+base.toString(16).padStart(2,"0")),1,base);
+    if(!b) break;
+    for(let i=0;i<32;i++) if(b[i>>3] & (0x80>>(i&7))) supported.add(base+i+1);
+    if(!(b[3]&1)) break;
+  }
+  log("PIDs supportés : "+supported.size);
+}
+
+async function readAll(){
+  const v={};
+  for(const p of PIDS){
+    if(!supported.has(p.pid)) continue;
+    try{ const b=bytesFor(await T.send("01"+p.pid.toString(16).toUpperCase().padStart(2,"0")),1,p.pid);
+         if(b&&b.length) v[p.k]=+p.f(b).toFixed(3); }catch(e){}
+    if(!running) return v;
+  }
+  try{ const m=(await T.send("ATRV")).match(/(\d+\.?\d*)/); if(m) v.voltage=+m[1]; }catch(e){}
+  return v;
+}
+
+/* ======================= Analyse ======================= */
+function analyse(v){
+  const a=[], add=(level,msg)=>a.push({level,msg});
+  const rpm=v.rpm, on=rpm!=null&&rpm>300, c=v.coolant, u=v.voltage;
+  if(c!=null){
+    if(c>=105) add("danger",`Surchauffe : ${c.toFixed(0)} °C. Arrête-toi et laisse refroidir.`);
+    else if(c>=100) add("warn",`Température élevée : ${c.toFixed(0)} °C (normal ≈ 85–95 °C).`);
+    else if(on&&c<70&&(v.runtime||0)>900) add("warn",`Moteur froid après 15 min (${c.toFixed(0)} °C) : thermostat ?`);
+  }
+  if(u!=null){
+    if(on&&u<13.2) add("warn",`Charge faible : ${u.toFixed(1)} V (attendu 13,5–14,7 V). Alternateur/courroie ?`);
+    else if(on&&u>15) add("danger",`Surtension : ${u.toFixed(1)} V. Régulateur suspect.`);
+    else if(!on&&u<12.2) add("warn",`Batterie faible : ${u.toFixed(1)} V moteur arrêté.`);
+  }
+  for(const b of ["1","2"]){
+    const s=v["stft"+b], l=v["ltft"+b]; if(s==null||l==null) continue;
+    const t=s+l;
+    if(t>15) add("warn",`Banc ${b} trop pauvre (+${t.toFixed(0)} %) : prise d'air, MAF encrassé, pression d'essence ou injecteurs.`);
+    else if(t<-15) add("warn",`Banc ${b} trop riche (${t.toFixed(0)} %) : injecteur qui fuit, sonde ou pression d'essence.`);
+  }
+  if(v.ltft1!=null&&v.ltft2!=null&&Math.abs(v.ltft1-v.ltft2)>10)
+    add("info",`Écart entre bancs (${v.ltft1.toFixed(0)} % / ${v.ltft2.toFixed(0)} %) : problème probablement d'un seul côté du V6.`);
+  if(on&&v.maf!=null&&rpm>600&&rpm<900&&(v.throttle||0)<20&&v.maf<2.5)
+    add("info",`MAF au ralenti bas (${v.maf.toFixed(1)} g/s, ≈ 3–5 attendu) : capteur à nettoyer ?`);
+  if(on&&rpm<500) add("warn","Ralenti très bas / instable.");
+  return a;
+}
+
+/* ======================= Affichage ======================= */
+const GAUGES=[{k:"rpm",l:"Régime",u:"tr/min",min:0,max:6500,warn:5200},
+  {k:"speed",l:"Vitesse",u:"km/h",min:0,max:200},
+  {k:"coolant",l:"Temp. moteur",u:"°C",min:40,max:120,warn:100,bad:105},
+  {k:"voltage",l:"Batterie",u:"V",min:10,max:16,lowBad:12,bad:15}];
+const O2K=["o2_b1s1","o2_b1s2","o2_b2s1","o2_b2s2"], O2C=["#4ea1ff","#9ab8e0","#f5b84b","#e8cf9c"];
+let hist=Object.fromEntries(O2K.map(k=>[k,[]])), keys=[];
+
+function arc(p){const a0=Math.PI*5/6,a=a0+p*Math.PI*4/3,r=62,cx=85,cy=80;
+  return `M${cx+r*Math.cos(a0)} ${cy+r*Math.sin(a0)} A${r} ${r} 0 ${p>0.75?1:0} 1 ${cx+r*Math.cos(a)} ${cy+r*Math.sin(a)}`;}
+document.getElementById("gauges").innerHTML=GAUGES.map(g=>`<div class="g"><svg viewBox="0 0 170 125">
+  <path d="${arc(1)}" stroke="#262c36" stroke-width="13" fill="none" stroke-linecap="round"/>
+  <path id="ga_${g.k}" d="${arc(.001)}" stroke="#3ecf8e" stroke-width="13" fill="none" stroke-linecap="round"/></svg>
+  <div class="v" id="gv_${g.k}">–</div><div class="l">${g.l} (${g.u})</div></div>`).join("");
+const fmt=v=>v==null?"–":Math.abs(v)>=100?Math.round(v):(+v).toFixed(Math.abs(v)<10?2:1);
+const col=(g,v)=>((g.bad!=null&&v>=g.bad)||(g.lowBad!=null&&v<g.lowBad))?"#ef5b5b":(g.warn!=null&&v>=g.warn)?"#f5b84b":"#3ecf8e";
+
+function render(v){
+  for(const g of GAUGES){const x=v[g.k];document.getElementById("gv_"+g.k).textContent=fmt(x);
+    const p=x==null?.001:Math.max(.001,Math.min(1,(x-g.min)/(g.max-g.min)));
+    const a=document.getElementById("ga_"+g.k);a.setAttribute("d",arc(p));a.setAttribute("stroke",x==null?"#262c36":col(g,x));}
+  const al=analyse(v);
+  document.getElementById("alerts").innerHTML=al.length?al.map(a=>`<div class="al ${a.level}">${a.msg}</div>`).join(""):'<span class="none">Aucune anomalie détectée.</span>';
+  const tr=[["stft1","Courte B1"],["ltft1","Longue B1"],["stft2","Courte B2"],["ltft2","Longue B2"]].filter(([k])=>v[k]!=null);
+  document.getElementById("trims").innerHTML=tr.map(([k,l])=>{const x=v[k],w=Math.min(50,Math.abs(x)/25*50),c=Math.abs(x)>10?"#f5b84b":"#3ecf8e";
+    return `<div class="trow"><span>${l}</span><div class="bar"><div class="mid"></div><div class="f" style="${x>=0?`left:50%`:`left:${50-w}%`};width:${w}%;background:${c}"></div></div><span class="num">${x>0?"+":""}${x.toFixed(1)} %</span></div>`}).join("")||"<small>Non disponible.</small>";
+  keys=Object.keys(v);
+  document.getElementById("tiles").innerHTML=keys.map(k=>`<div class="tile"><div class="l">${META[k]?.l||k}</div><div class="v">${fmt(v[k])}<span class="u">${META[k]?.u||""}</span></div></div>`).join("");
+  const now=Date.now();
+  for(const k of O2K){if(v[k]!=null&&v[k]<1.27)hist[k].push([now,v[k]]);hist[k]=hist[k].filter(p=>now-p[0]<60000);}
+  document.getElementById("o2leg").innerHTML=O2K.map((k,i)=>v[k]!=null?`<i style="background:${O2C[i]}"></i>${META[k].l}`:"").join("");
+  drawO2(now);
+}
+function drawO2(now){
+  const cv=document.getElementById("o2c"),dpr=devicePixelRatio||1;cv.width=cv.clientWidth*dpr;cv.height=cv.clientHeight*dpr;
+  const x=cv.getContext("2d");x.scale(dpr,dpr);const W=cv.clientWidth,H=cv.clientHeight;
+  x.strokeStyle="#262c36";x.fillStyle="#8b95a5";x.font="10px system-ui";
+  for(const val of [0,.45,.9]){const y=H-6-val*(H-14);x.beginPath();x.moveTo(28,y);x.lineTo(W,y);x.stroke();x.fillText(val.toFixed(2),0,y+3);}
+  O2K.forEach((k,i)=>{const h=hist[k];if(h.length<2)return;x.strokeStyle=O2C[i];x.lineWidth=2;x.beginPath();
+    h.forEach(([t,val],j)=>{const px=28+(W-28)*(1-(now-t)/60000),py=H-6-Math.min(1,val)*(H-14);j?x.lineTo(px,py):x.moveTo(px,py);});x.stroke();});
+}
+
+/* ======================= Boucle, enregistrement, codes ======================= */
+let rec=null;
+const connEl=document.getElementById("conn");
+function setConn(txt,cls){connEl.textContent=txt;connEl.className="pill "+(cls||"");}
+
+async function loop(){
+  while(running){
+    const t0=performance.now();
+    const v=await readAll();
+    if(!running) break;
+    render(v);
+    if(rec) rec.push({time:new Date().toISOString(),...v});
+    const dt=(performance.now()-t0)/1000;
+    document.getElementById("rate").textContent=(1/Math.max(dt,.5)).toFixed(1)+" lect./s";
+    setConn("connecté · "+new Date().toLocaleTimeString(),"ok");
+    if(dt<.5) await sleep((.5-dt)*1000);
+  }
+}
+async function start(transport){
+  T=transport;
+  setConn("connexion…");
+  try{
+    await T.open(); await initElm();
+    running=true;
+    document.getElementById("actRow").style.display="grid";
+    document.getElementById("conRow").style.display="none";
+    for(const id of ["btnDtc","btnClr"]) document.getElementById(id).disabled=false;
+    for(const id of ["btnConnect","btnSim"]) document.getElementById(id).disabled=true;
+    loop();
+  }catch(e){ log("Erreur : "+e.message); setConn("échec","bad"); T?.close(); T=null; }
+}
+function onDisconnected(){
+  running=false; setConn("déconnecté","bad");
+  document.getElementById("actRow").style.display="none";
+  document.getElementById("conRow").style.display="grid";
+  for(const id of ["btnDtc","btnClr"]) document.getElementById(id).disabled=true;
+  for(const id of ["btnConnect","btnSim"]) document.getElementById(id).disabled=false;
+  if(rec) stopRec();
+}
+async function withPause(fn){ // met la lecture en pause pour envoyer une commande
+  const was=running; running=false; await sleep(700);
+  try{ return await fn(); } finally{ if(was){ running=true; loop(); } }
+}
+
+function stopRec(){
+  const rows=rec; rec=null;
+  const b=document.getElementById("btnLog"); b.textContent="● Enregistrer"; b.className="";
+  if(!rows||!rows.length) return;
+  const cols=["time",...[...PIDS.map(p=>p.k),"voltage"].filter(k=>rows.some(r=>r[k]!=null))];
+  const csv=[cols.join(","),...rows.map(r=>cols.map(c=>r[c]??"").join(","))].join("\n");
+  const name="trajet_"+new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")+".csv";
+  const file=new File([csv],name,{type:"text/csv"});
+  if(navigator.canShare&&navigator.canShare({files:[file]})) navigator.share({files:[file],title:name}).catch(()=>dl(file));
+  else dl(file);
+  log("Trajet enregistré : "+rows.length+" lignes");
+}
+function dl(file){const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=file.name;a.click();}
+
+document.getElementById("btnConnect").onclick=()=>{
+  if(!navigator.bluetooth){ document.getElementById("noBle").style.display="block"; return; }
+  start(new BleTransport());
+};
+document.getElementById("btnSim").onclick=()=>start(new SimTransport());
+document.getElementById("btnStop").onclick=()=>{ T?.close(); onDisconnected(); };
+document.getElementById("btnLog").onclick=()=>{
+  const b=document.getElementById("btnLog");
+  if(rec) stopRec(); else { rec=[]; b.textContent="■ Arrêter et exporter"; b.className="rec"; log("Enregistrement démarré"); }
+};
+document.getElementById("btnDtc").onclick=()=>withPause(async()=>{
+  const el=document.getElementById("dtcList"); el.innerHTML="<small>Lecture…</small>";
+  try{ const r=await T.send("03",5000); const c=parseDtcs(r);
+    el.innerHTML=c.length?c.map(x=>`<div class="code"><b>${x}</b><span>Cherche « ${x} Prado 1GR-FE »</span></div>`).join(""):'<span class="none">Aucun code défaut.</span>';
+  }catch(e){ el.textContent="Échec : "+e.message; }
+});
+document.getElementById("btnClr").onclick=()=>{
+  if(!confirm("Effacer les codes défaut ?\n\nNote-les d'abord. Le voyant reviendra si le problème est toujours là. À faire contact mis, moteur arrêté.")) return;
+  withPause(async()=>{ try{ await T.send("04",5000); document.getElementById("dtcList").innerHTML='<span class="none">Codes effacés.</span>'; }
+    catch(e){ document.getElementById("dtcList").textContent="Échec : "+e.message; } });
+};
+if(!navigator.bluetooth) document.getElementById("noBle").style.display="block";
+</script>
+</body>
+</html>
