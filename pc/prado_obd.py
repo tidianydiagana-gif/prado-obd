@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Prado OBD - lecture des données moteur en temps réel (OBD-II / ELM327)
-Toyota Land Cruiser Prado 2008 4.0 essence (1GR-FE, V6, 2 bancs)
+Toyota Land Cruiser Prado 2008 3.0 D-4D diesel (1KD-FTV, 4 cylindres, common rail, turbo)
 
 Lancement :
     python prado_obd.py --sim                # mode simulation (sans voiture)
@@ -26,29 +26,39 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 # Paramètres lus en continu : (clé, commande python-OBD, libellé, unité)
 # ---------------------------------------------------------------------------
 PARAMS = [
-    ("rpm",        "RPM",               "Régime moteur",           "tr/min"),
-    ("speed",      "SPEED",             "Vitesse",                 "km/h"),
-    ("coolant",    "COOLANT_TEMP",      "Température liquide",     "°C"),
-    ("load",       "ENGINE_LOAD",       "Charge moteur",           "%"),
-    ("throttle",   "THROTTLE_POS",      "Papillon",                "%"),
-    ("intake",     "INTAKE_TEMP",       "Température admission",   "°C"),
-    ("maf",        "MAF",               "Débit d'air (MAF)",       "g/s"),
-    ("timing",     "TIMING_ADVANCE",    "Avance allumage",         "°"),
-    ("stft1",      "SHORT_FUEL_TRIM_1", "Correction courte B1",    "%"),
-    ("ltft1",      "LONG_FUEL_TRIM_1",  "Correction longue B1",    "%"),
-    ("stft2",      "SHORT_FUEL_TRIM_2", "Correction courte B2",    "%"),
-    ("ltft2",      "LONG_FUEL_TRIM_2",  "Correction longue B2",    "%"),
-    ("o2_b1s1",    "O2_B1S1",           "Sonde O2 B1S1",           "V"),
-    ("o2_b1s2",    "O2_B1S2",           "Sonde O2 B1S2 (aval)",    "V"),
-    ("o2_b2s1",    "O2_B2S1",           "Sonde O2 B2S1",           "V"),
-    ("o2_b2s2",    "O2_B2S2",           "Sonde O2 B2S2 (aval)",    "V"),
-] + [
-    (f"af_s{i}", f"O2_S{i}_WR_CURRENT", f"Sonde A/F n°{i} (courant)", "mA") for i in range(1, 9)
-] + [
-    ("voltage",    "ELM_VOLTAGE",       "Tension batterie",        "V"),
-    ("runtime",    "RUN_TIME",          "Temps depuis démarrage",  "s"),
+    ("rpm",       "RPM",                       "Régime moteur",             "tr/min"),
+    ("speed",     "SPEED",                     "Vitesse",                   "km/h"),
+    ("coolant",   "COOLANT_TEMP",              "Température liquide",       "°C"),
+    ("load",      "ENGINE_LOAD",               "Charge moteur",             "%"),
+    ("pedal",     "ACCELERATOR_POS_D",         "Pédale d'accélérateur",     "%"),
+    ("throttle",  "THROTTLE_POS",              "Volet d'admission",         "%"),
+    ("intake",    "INTAKE_TEMP",               "Température admission",     "°C"),
+    ("maf",       "MAF",                       "Débit d'air (MAF)",         "g/s"),
+    ("map",       "INTAKE_PRESSURE",           "Pression admission (abs.)", "kPa"),
+    ("baro",      "BAROMETRIC_PRESSURE",       "Pression atmosphérique",    "kPa"),
+    ("rail",      "FUEL_RAIL_PRESSURE_DIRECT", "Pression de rampe",         "MPa"),
+    ("egr_cmd",   "COMMANDED_EGR",             "EGR commandée",             "%"),
+    ("egr_err",   "EGR_ERROR",                 "Écart EGR (réel − consigne)", "%"),
+    ("fuel_rate", "FUEL_RATE",                 "Consommation instantanée",  "L/h"),
+    ("inj_timing","FUEL_INJECT_TIMING",        "Avance à l'injection",      "°"),
+    ("oil",       "OIL_TEMP",                  "Température huile",         "°C"),
+    ("voltage",   "ELM_VOLTAGE",               "Tension batterie",          "V"),
+    ("runtime",   "RUN_TIME",                  "Temps depuis démarrage",    "s"),
 ]
+# Valeurs calculées à partir des autres
+DERIVED = [("boost", "Pression turbo", "bar")]
+# Conversions d'unité après lecture (python-OBD donne la rampe en kPa)
+SCALE = {"rail": 0.001}
 META = {k: {"label": l, "unit": u} for k, _, l, u in PARAMS}
+META.update({k: {"label": l, "unit": u} for k, l, u in DERIVED})
+ALL_KEYS = [k for k, *_ in PARAMS] + [k for k, *_ in DERIVED]
+
+
+def add_derived(v):
+    """Pression turbo (bar relatif) = pression admission − pression atmosphérique."""
+    if v.get("map") is not None:
+        v["boost"] = round(max(0.0, (v["map"] - (v.get("baro") or 101.3)) / 100), 2)
+    return v
 
 # Données figées (mode 02, trame 00) : clé -> (PID, décodage des octets de données)
 FREEZE_PIDS = {
@@ -56,14 +66,12 @@ FREEZE_PIDS = {
     "speed":    (0x0D, lambda b: b[0]),
     "coolant":  (0x05, lambda b: b[0] - 40),
     "load":     (0x04, lambda b: b[0] * 100 / 255),
-    "throttle": (0x11, lambda b: b[0] * 100 / 255),
     "maf":      (0x10, lambda b: (b[0] * 256 + b[1]) / 100),
     "intake":   (0x0F, lambda b: b[0] - 40),
-    "timing":   (0x0E, lambda b: b[0] / 2 - 64),
-    "stft1":    (0x06, lambda b: (b[0] - 128) * 100 / 128),
-    "ltft1":    (0x07, lambda b: (b[0] - 128) * 100 / 128),
-    "stft2":    (0x08, lambda b: (b[0] - 128) * 100 / 128),
-    "ltft2":    (0x09, lambda b: (b[0] - 128) * 100 / 128),
+    "map":      (0x0B, lambda b: b[0]),
+    "baro":     (0x33, lambda b: b[0]),
+    "rail":     (0x23, lambda b: (b[0] * 256 + b[1]) * 10 / 1000),
+    "egr_cmd":  (0x2C, lambda b: b[0] * 100 / 255),
 }
 
 
@@ -91,14 +99,15 @@ def analyse(v):
 
     rpm = v.get("rpm")
     running = rpm is not None and rpm > 300
+    load = v.get("load") or 0
     c = v.get("coolant")
     if c is not None:
         if c >= 105:
             add("danger", f"Surchauffe : {c:.0f} °C. Arrête-toi et laisse refroidir (n'ouvre pas le radiateur à chaud).")
         elif c >= 100:
-            add("warn", f"Température élevée : {c:.0f} °C (normal ≈ 85–95 °C).")
-        elif running and c < 70 and (v.get("runtime") or 0) > 900:
-            add("warn", f"Moteur froid après 15 min ({c:.0f} °C) : thermostat resté ouvert ?")
+            add("warn", f"Température élevée : {c:.0f} °C (normal ≈ 80–95 °C).")
+        elif running and c < 65 and (v.get("runtime") or 0) > 1200:
+            add("warn", f"Moteur froid après 20 min ({c:.0f} °C) : thermostat resté ouvert ?")
 
     volt = v.get("voltage")
     if volt is not None:
@@ -107,28 +116,38 @@ def analyse(v):
         elif running and volt > 15.0:
             add("danger", f"Surtension : {volt:.1f} V. Régulateur d'alternateur suspect.")
         elif not running and volt < 12.2:
-            add("warn", f"Batterie faible : {volt:.1f} V moteur arrêté.")
+            add("warn", f"Batterie faible : {volt:.1f} V moteur arrêté (un diesel demande une batterie en bon état).")
 
-    for b in ("1", "2"):
-        st, lt = v.get("stft" + b), v.get("ltft" + b)
-        if st is None or lt is None:
-            continue
-        tot = st + lt
-        if tot > 15:
-            add("warn", f"Banc {b} trop pauvre (correction totale +{tot:.0f} %) : prise d'air, MAF encrassé, pression d'essence faible ou injecteurs.")
-        elif tot < -15:
-            add("warn", f"Banc {b} trop riche (correction totale {tot:.0f} %) : injecteur qui fuit, sonde ou pression d'essence trop haute.")
-    l1, l2 = v.get("ltft1"), v.get("ltft2")
-    if l1 is not None and l2 is not None and abs(l1 - l2) > 10:
-        add("info", f"Écart entre bancs ({l1:+.0f} % / {l2:+.0f} %) : le problème est probablement d'un seul côté du V6 (prise d'air ou injecteur de ce banc).")
+    boost = v.get("boost")
+    if running and boost is not None:
+        if boost > 1.6:
+            add("danger", f"Surpression turbo : {boost:.2f} bar. Actionneur du turbo (VNT) bloqué ? Lève le pied.")
+        elif load > 80 and rpm > 2200 and boost < 0.5:
+            add("warn", f"Turbo faible en pleine charge : {boost:.2f} bar (≈ 0,8–1,2 bar attendu). "
+                        "Durite de turbo ou d'intercooler fendue, ailettes du turbo grippées, EGR restée ouverte.")
 
-    maf = v.get("maf")
-    if running and maf is not None and rpm is not None and 600 < rpm < 900 and (v.get("throttle") or 0) < 20:
-        if maf < 2.5:
-            add("info", f"MAF au ralenti bas ({maf:.1f} g/s, ≈ 3–5 g/s attendu sur un 4.0) : capteur MAF à nettoyer ?")
+    rail = v.get("rail")
+    if running and rail is not None:
+        if rpm < 1000 and load < 40 and rail < 22:
+            add("warn", f"Pression de rampe basse au ralenti : {rail:.0f} MPa (≈ 25–45 attendu). "
+                        "Filtre à gasoil, air dans le circuit, vanne SCV de la pompe, ou injecteur qui fuit.")
+        elif load > 70 and rpm > 2000 and rail < 70:
+            add("warn", f"Pression de rampe basse en charge : {rail:.0f} MPa. Filtre à gasoil colmaté ou pompe HP / SCV.")
 
-    if running and rpm is not None and rpm < 500:
-        add("warn", "Ralenti très bas / instable.")
+    egr = v.get("egr_err")
+    if running and egr is not None and abs(egr) > 25:
+        add("warn", f"La vanne EGR ne suit pas la consigne (écart {egr:+.0f} %) : vanne EGR encrassée ou collée, "
+                    "très fréquent sur 1KD-FTV.")
+
+    intake = v.get("intake")
+    if running and intake is not None and intake > 65 and load > 60:
+        add("info", f"Air d'admission chaud en charge ({intake:.0f} °C) : intercooler encrassé (radiateur sur le capot) ?")
+
+    if running and rpm is not None and rpm < 550:
+        add("warn", "Ralenti très bas / instable (normal ≈ 700–800 tr/min).")
+    if running and 0 < len(v) <= 5:
+        add("info", "Le calculateur donne peu de données en OBD générique. Pour l'injection et le turbo en détail, "
+                    "il faut un outil compatible Toyota (Techstream).")
     return alerts
 
 
@@ -136,45 +155,49 @@ def analyse(v):
 # Source de données : simulation
 # ---------------------------------------------------------------------------
 class SimSource:
+    """Prado 1KD-FTV simulée avec deux défauts : vanne EGR encrassée et fuite sur une durite de turbo."""
     name = "Simulation"
 
     def __init__(self):
         self.t0 = time.time()
-        self.dtcs = [("P0171", "System Too Lean (Bank 1)"),
-                     ("P0300", "Random/Multiple Cylinder Misfire Detected")]
-        self.pending = [("P0174", "System Too Lean (Bank 2)")]
+        self.dtcs = [("P0299", "Turbocharger Underboost"),
+                     ("P0401", "EGR Flow Insufficient Detected")]
+        self.pending = [("P0101", "Mass Air Flow Circuit Range/Performance")]
         self.target = None  # "idle" | "2500" | None, piloté par le test guidé
 
     def connected(self):
         return True
 
     def supported(self):
-        return [k for k, *_ in PARAMS if not k.startswith("af_") or k in ("af_s1", "af_s5")]
+        return [k for k in ALL_KEYS if k not in ("oil", "inj_timing")]
 
     def read(self):
         t = time.time() - self.t0
         drive = (math.sin(t / 20) + 1) / 2            # 0..1 : phases d'accélération
-        rpm = 700 + drive * 2600 + random.uniform(-40, 40)
-        speed = max(0, drive * 110 + random.uniform(-2, 2))
-        throttle, maf = 12 + drive * 50, 3.8 + drive * 60
+        r = random.uniform
+        rpm = 740 + drive * 2400 + r(-20, 20)
+        speed = max(0, drive * 110 + r(-2, 2))
+        pedal = drive * 85
         if self.target:
-            rpm = (720 if self.target == "idle" else 2500) + random.uniform(-25, 25)
-            speed, throttle, maf = 0, (16 if self.target == "idle" else 22), 3.8 + (rpm - 700) * 0.004
-        coolant = max(80, min(92, 30 + t * 0.6)) + random.uniform(-0.5, 0.5)
-        lean1 = max(3, 16 - (rpm - 700) / 150)  # prise d'air simulée sur le banc 1
-        o2 = lambda: round(0.45 + 0.4 * math.sin(t * 3 + random.random()), 2)
-        return {
+            rpm = (740 if self.target == "idle" else 2500) + r(-10, 10)
+            speed, pedal = 0, (0 if self.target == "idle" else 22)
+        load = 18 + (pedal / 85) * 72 if not self.target else (18 if self.target == "idle" else 30)
+        coolant = max(78, min(88, 30 + t * 0.6)) + r(-0.5, 0.5)
+        x = (rpm - 740) / 2400                         # 0 au ralenti, 1 à 3 100 tr/min
+        egr_cmd = max(0.0, 55 - 70 * (load - 18) / 72)  # EGR ouverte au ralenti, fermée en charge
+        egr_err = 30 + r(-4, 4) if egr_cmd > 10 else r(-3, 3)   # vanne qui colle au ralenti
+        boost = 0.03 + 0.42 * (load / 90) ** 2 + r(-0.02, 0.02)  # fuite : plafonne vers 0,5 bar
+        rail = 32 + 95 * x * (0.4 + 0.6 * load / 90) + r(-1, 1)
+        maf = 10 + 75 * x * (0.5 + 0.5 * load / 90) + r(-0.5, 0.5)
+        return add_derived({
             "rpm": round(rpm), "speed": round(speed), "coolant": round(coolant, 1),
-            "load": round(20 + drive * 55, 1), "throttle": round(throttle, 1),
-            "intake": round(38 + random.uniform(-1, 1), 1), "maf": round(maf, 1),
-            "timing": round(12 + drive * 18, 1),
-            "stft1": round(random.uniform(-2, 3), 1), "ltft1": round(lean1, 1),
-            "stft2": round(random.uniform(-3, 3), 1), "ltft2": round(1 + random.uniform(-1, 1), 1),
-            "o2_b1s1": o2(), "o2_b1s2": round(0.7 + random.uniform(-0.03, 0.03), 2),
-            "o2_b2s1": o2(), "o2_b2s2": round(0.7 + random.uniform(-0.03, 0.03), 2),
-            "af_s1": round(random.uniform(-0.05, 0.05), 3), "af_s5": round(random.uniform(-0.05, 0.05), 3),
-            "voltage": round(14.1 + random.uniform(-0.1, 0.1), 2), "runtime": int(t),
-        }
+            "load": round(load, 1), "pedal": round(pedal, 1), "throttle": round(88 + r(-1, 1), 1),
+            "intake": round(36 + 18 * load / 90 + r(-0.5, 0.5), 1), "maf": round(maf, 1),
+            "map": round(101 + boost * 100), "baro": 101,
+            "rail": round(rail, 1), "egr_cmd": round(egr_cmd, 1), "egr_err": round(egr_err, 1),
+            "fuel_rate": round(0.9 + 14 * x * load / 90 + r(-0.05, 0.05), 2),
+            "voltage": round(14.1 + r(-0.1, 0.1), 2), "runtime": int(t),
+        })
 
     def get_dtc(self):
         return list(self.dtcs)
@@ -185,9 +208,9 @@ class SimSource:
     def get_freeze(self):
         if not self.dtcs:
             return None
-        return {"dtc": "P0171", "values": {"rpm": 2450, "speed": 64, "coolant": 87, "load": 42.0,
-                "throttle": 18.0, "maf": 14.5, "intake": 38, "timing": 24.0,
-                "stft1": 3.9, "ltft1": 18.0, "stft2": 0.0, "ltft2": 2.3}}
+        return {"dtc": "P0299", "values": {"rpm": 2850, "speed": 72, "coolant": 87, "load": 92.0,
+                "maf": 78.5, "intake": 52, "map": 148, "baro": 101, "boost": 0.47,
+                "rail": 121.0, "egr_cmd": 0.0}}
 
     def clear_dtc(self):
         self.dtcs, self.pending = [], []
@@ -197,8 +220,6 @@ class SimSource:
         return {"protocol": "Simulation", "port": "-", "vin": "SIMULATION"}
 
 
-# ---------------------------------------------------------------------------
-# Source de données : vraie voiture via ELM327 (python-OBD)
 # ---------------------------------------------------------------------------
 class ObdSource:
     name = "OBD-II"
@@ -229,7 +250,10 @@ class ObdSource:
         return self.conn is not None and self.conn.is_connected()
 
     def supported(self):
-        return list(self.cmds.keys())
+        keys = list(self.cmds.keys())
+        if "map" in keys:
+            keys.append("boost")
+        return keys
 
     @staticmethod
     def _num(val):
@@ -247,8 +271,11 @@ class ObdSource:
         for key, cmd in self.cmds.items():
             r = self.conn.query(cmd)
             if not r.is_null():
-                out[key] = self._num(r.value)
-        return out
+                val = self._num(r.value)
+                if val is not None and key in SCALE:
+                    val = round(val * SCALE[key], 2)
+                out[key] = val
+        return add_derived(out)
 
     def get_dtc(self):
         r = self.conn.query(self.obd.commands.GET_DTC)
@@ -280,7 +307,7 @@ class ObdSource:
                     values[key] = round(float(fn(d)), 2)
             except Exception:
                 pass
-        return {"dtc": decode_dtc(b[0], b[1]), "values": values}
+        return {"dtc": decode_dtc(b[0], b[1]), "values": add_derived(values)}
 
     def clear_dtc(self):
         self.conn.query(self.obd.commands.CLEAR_DTC)
@@ -359,7 +386,7 @@ class Engine:
         name = datetime.now().strftime("trajet_%Y-%m-%d_%H-%M-%S.csv")
         self.log_file = os.path.join(LOG_DIR, name)
         self._fh = open(self.log_file, "w", newline="", encoding="utf-8")
-        self._writer = csv.DictWriter(self._fh, fieldnames=["time"] + [k for k, *_ in PARAMS],
+        self._writer = csv.DictWriter(self._fh, fieldnames=["time"] + ALL_KEYS,
                                       extrasaction="ignore")
         self._writer.writeheader()
         self.logging = True

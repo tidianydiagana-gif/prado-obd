@@ -1,112 +1,100 @@
 /* =========================================================================
    Prado OBD — module de diagnostic commun (version iPhone et version PC)
-   Toyota Land Cruiser Prado 2008 4.0 essence (1GR-FE, V6)
-   Banc 1 = cylindres 1-3-5 · Banc 2 = cylindres 2-4-6
+   Toyota Land Cruiser Prado 2008 · 3.0 D-4D diesel (1KD-FTV)
+   4 cylindres en ligne, injection common rail, turbo, vanne EGR
    Auteur : Tidiany Alassane Diagana
    ========================================================================= */
 "use strict";
 (function (global) {
 
 /* ---------------- 1. Codes défaut en français ---------------- */
-// [titre, causes fréquentes sur 1GR-FE, à vérifier en premier]
+// [titre, causes fréquentes sur 1KD-FTV, à vérifier en premier]
 const DTC_FR = {
-  P0010: ["Circuit de l'actionneur VVT admission, banc 1", "Électrovanne VVT (OCV) débranchée ou en court-circuit, faisceau.", "Connecteur et résistance de l'OCV banc 1 (≈ 6,9–7,9 Ω à 20 °C)."],
-  P0011: ["Calage arbre à cames admission trop avancé, banc 1", "OCV VVT collée, filtre de l'OCV bouché, huile sale ou niveau bas.", "Niveau et état de l'huile, puis le filtre de l'OCV."],
-  P0012: ["Calage arbre à cames admission trop retardé, banc 1", "OCV VVT collée, huile sale, chaîne de distribution détendue.", "Niveau et état de l'huile, OCV banc 1."],
-  P0014: ["Calage arbre à cames échappement, banc 1", "OCV échappement, huile sale.", "Huile, OCV échappement banc 1."],
-  P0016: ["Corrélation vilebrequin / arbre à cames, banc 1", "Chaîne de distribution allongée ou décalée, capteur d'arbre à cames.", "Bruit de chaîne au démarrage, capteur d'arbre à cames banc 1."],
-  P0018: ["Corrélation vilebrequin / arbre à cames, banc 2", "Chaîne de distribution allongée ou décalée, capteur d'arbre à cames.", "Bruit de chaîne au démarrage, capteur d'arbre à cames banc 2."],
-  P0020: ["Circuit de l'actionneur VVT admission, banc 2", "OCV VVT banc 2 ou faisceau.", "Connecteur et résistance de l'OCV banc 2."],
-  P0021: ["Calage arbre à cames admission trop avancé, banc 2", "OCV VVT banc 2 collée, huile sale.", "Huile, filtre de l'OCV banc 2."],
-  P0022: ["Calage arbre à cames admission trop retardé, banc 2", "OCV VVT banc 2 collée, huile sale, chaîne.", "Huile, OCV banc 2."],
-  P0100: ["Circuit du débitmètre d'air (MAF)", "MAF débranché, connecteur oxydé, capteur HS.", "Connecteur du MAF, puis le MAF lui-même."],
-  P0101: ["Débitmètre d'air (MAF) : valeur incohérente", "MAF encrassé, prise d'air après le MAF, filtre à air très sale.", "Nettoyer le MAF (spray spécial MAF), vérifier la durite d'admission."],
-  P0102: ["Débitmètre d'air (MAF) : signal trop bas", "Connecteur, fil coupé, MAF HS.", "Connecteur et alimentation du MAF."],
-  P0103: ["Débitmètre d'air (MAF) : signal trop haut", "Court-circuit, MAF HS.", "Faisceau et MAF."],
-  P0110: ["Circuit de la sonde de température d'admission", "Sonde intégrée au MAF, connecteur.", "Connecteur du MAF."],
-  P0115: ["Circuit de la sonde de température moteur", "Sonde de liquide de refroidissement ou connecteur.", "Connecteur de la sonde, comparer avec la température réelle."],
-  P0116: ["Sonde de température moteur : valeur incohérente", "Sonde qui dérive, thermostat.", "Comparer la température affichée avec un thermomètre."],
-  P0117: ["Sonde de température moteur : signal trop bas", "Court-circuit sonde ou faisceau.", "Sonde et faisceau."],
-  P0118: ["Sonde de température moteur : signal trop haut", "Sonde débranchée, fil coupé.", "Connecteur de la sonde."],
-  P0120: ["Circuit du capteur de position du papillon", "Boîtier papillon motorisé, connecteur.", "Connecteur du boîtier papillon."],
-  P0121: ["Capteur de position du papillon : valeur incohérente", "Boîtier papillon encrassé ou usé.", "Nettoyer le boîtier papillon."],
-  P0125: ["Température moteur insuffisante pour la régulation", "Thermostat resté ouvert, sonde de température.", "Le moteur atteint-il 85–95 °C après 15 min ?"],
-  P0128: ["Thermostat : température trop basse", "Thermostat bloqué ouvert (très fréquent).", "Température après 15 min de route : si < 80 °C, remplacer le thermostat."],
-  P0130: ["Circuit sonde O2 banc 1 capteur 1", "Sonde amont, faisceau.", "Connecteur de la sonde amont banc 1."],
-  P0136: ["Circuit sonde O2 banc 1 capteur 2 (aval)", "Sonde aval, faisceau.", "Connecteur de la sonde aval banc 1."],
-  P0137: ["Sonde O2 aval banc 1 : tension trop basse", "Fuite d'échappement, sonde HS.", "Fuite d'échappement près de la sonde."],
-  P0138: ["Sonde O2 aval banc 1 : tension trop haute", "Sonde HS, mélange riche.", "Sonde aval banc 1."],
-  P0141: ["Chauffage sonde O2 aval banc 1", "Résistance de chauffage coupée, fusible.", "Fusible et résistance de la sonde."],
-  P0156: ["Circuit sonde O2 banc 2 capteur 2 (aval)", "Sonde aval, faisceau.", "Connecteur de la sonde aval banc 2."],
-  P0157: ["Sonde O2 aval banc 2 : tension trop basse", "Fuite d'échappement, sonde HS.", "Fuite d'échappement près de la sonde."],
-  P0158: ["Sonde O2 aval banc 2 : tension trop haute", "Sonde HS, mélange riche.", "Sonde aval banc 2."],
-  P0161: ["Chauffage sonde O2 aval banc 2", "Résistance de chauffage coupée, fusible.", "Fusible et résistance de la sonde."],
-  P0171: ["Mélange trop pauvre, banc 1 (cylindres 1-3-5)", "Prise d'air (durite PCV, joint de collecteur d'admission, durite de frein), MAF encrassé, injecteur banc 1 encrassé, pression d'essence faible.", "Faire le test guidé : si le pauvre disparaît à 2 500 tr/min → prise d'air."],
-  P0172: ["Mélange trop riche, banc 1 (cylindres 1-3-5)", "Injecteur qui fuit, pression d'essence trop haute, sonde A/F, filtre à air bouché.", "Filtre à air, puis test guidé."],
-  P0174: ["Mélange trop pauvre, banc 2 (cylindres 2-4-6)", "Prise d'air, MAF encrassé, injecteur banc 2, pression d'essence faible.", "Faire le test guidé. Si P0171 + P0174 ensemble → cause commune (MAF, essence)."],
-  P0175: ["Mélange trop riche, banc 2 (cylindres 2-4-6)", "Injecteur qui fuit, pression d'essence trop haute, sonde A/F.", "Filtre à air, puis test guidé."],
-  P0300: ["Ratés d'allumage aléatoires / plusieurs cylindres", "Bougies usées, bobine, prise d'air, essence de mauvaise qualité, mélange pauvre.", "Bougies (état, écartement), puis chercher un éventuel code P0171/P0174."],
-  P0325: ["Circuit du capteur de cliquetis, banc 1", "Capteur de cliquetis ou faisceau (sous le collecteur d'admission).", "Faisceau du capteur de cliquetis."],
-  P0330: ["Circuit du capteur de cliquetis, banc 2", "Capteur de cliquetis ou faisceau.", "Faisceau du capteur de cliquetis."],
-  P0335: ["Capteur de position du vilebrequin", "Capteur, connecteur, couronne.", "Connecteur du capteur vilebrequin."],
-  P0340: ["Capteur d'arbre à cames, banc 1", "Capteur, connecteur, distribution.", "Connecteur du capteur."],
-  P0345: ["Capteur d'arbre à cames, banc 2", "Capteur, connecteur, distribution.", "Connecteur du capteur."],
-  P0351: ["Bobine d'allumage cylindre 1", "Bobine HS, connecteur.", "Échanger la bobine 1 avec une autre et voir si le code suit."],
-  P0352: ["Bobine d'allumage cylindre 2", "Bobine HS, connecteur.", "Échanger la bobine 2 avec une autre et voir si le code suit."],
-  P0353: ["Bobine d'allumage cylindre 3", "Bobine HS, connecteur.", "Échanger la bobine 3 avec une autre et voir si le code suit."],
-  P0354: ["Bobine d'allumage cylindre 4", "Bobine HS, connecteur.", "Échanger la bobine 4 avec une autre et voir si le code suit."],
-  P0355: ["Bobine d'allumage cylindre 5", "Bobine HS, connecteur.", "Échanger la bobine 5 avec une autre et voir si le code suit."],
-  P0356: ["Bobine d'allumage cylindre 6", "Bobine HS, connecteur.", "Échanger la bobine 6 avec une autre et voir si le code suit."],
-  P0420: ["Efficacité du catalyseur insuffisante, banc 1", "Catalyseur usé, sonde aval, fuite d'échappement. Souvent conséquence de ratés passés.", "Sonde aval banc 1 : si elle oscille comme l'amont, le catalyseur est usé."],
-  P0430: ["Efficacité du catalyseur insuffisante, banc 2", "Catalyseur usé, sonde aval, fuite d'échappement.", "Sonde aval banc 2 : si elle oscille comme l'amont, le catalyseur est usé."],
-  P0440: ["Système EVAP (vapeurs d'essence)", "Bouchon de réservoir mal fermé, durite EVAP.", "Bouchon du réservoir (serrer jusqu'au clic)."],
-  P0441: ["Débit de purge EVAP incorrect", "Électrovanne de purge, durites.", "Électrovanne de purge du canister."],
-  P0442: ["Petite fuite EVAP", "Bouchon de réservoir, joint, durite fissurée.", "Bouchon du réservoir."],
-  P0446: ["Mise à l'air EVAP", "Vanne de mise à l'air du canister.", "Vanne et durites du canister."],
-  P0455: ["Grosse fuite EVAP", "Bouchon absent ou mal serré, durite débranchée.", "Bouchon du réservoir."],
-  P0500: ["Capteur de vitesse du véhicule", "Capteur de vitesse, faisceau, ABS.", "Le compteur de vitesse fonctionne-t-il ?"],
-  P0505: ["Régulation du ralenti", "Boîtier papillon encrassé, prise d'air.", "Nettoyer le boîtier papillon."],
-  P0506: ["Ralenti trop bas", "Boîtier papillon encrassé.", "Nettoyer le boîtier papillon."],
-  P0507: ["Ralenti trop haut", "Prise d'air, boîtier papillon.", "Prise d'air (bruit de sifflement), boîtier papillon."],
-  P0560: ["Tension du système", "Batterie, alternateur, masse.", "Tension batterie moteur tournant (13,5–14,7 V)."],
-  P0562: ["Tension du système trop basse", "Alternateur, courroie, batterie.", "Tension moteur tournant, courroie d'accessoires."],
-  P0563: ["Tension du système trop haute", "Régulateur d'alternateur.", "Tension moteur tournant (> 15 V = anormal)."],
-  P0705: ["Capteur de position du levier de vitesse", "Contacteur de position (boîte automatique).", "Contacteur de position sur la boîte."],
-  P0710: ["Sonde de température de la boîte", "Sonde ou faisceau de la boîte automatique.", "Faisceau de la boîte."],
-  P0741: ["Embrayage de convertisseur de couple", "Électrovanne de pontage, huile de boîte usée.", "Niveau et état de l'huile de boîte."],
-  P0750: ["Électrovanne de passage de vitesse A", "Électrovanne de la boîte automatique.", "Faisceau et huile de boîte."],
-  P0770: ["Électrovanne de passage de vitesse E", "Électrovanne de la boîte automatique.", "Faisceau et huile de boîte."],
-  P1349: ["Système VVT (Toyota)", "OCV VVT, huile sale, filtre de l'OCV.", "Vidange, puis OCV."],
-  P2102: ["Moteur du papillon : signal bas", "Boîtier papillon motorisé, connecteur, fusible ETCS.", "Fusible ETCS et connecteur du papillon."],
-  P2103: ["Moteur du papillon : signal haut", "Boîtier papillon motorisé.", "Boîtier papillon."],
-  P2111: ["Papillon bloqué ouvert", "Boîtier papillon encrassé ou HS.", "Nettoyer le boîtier papillon."],
-  P2112: ["Papillon bloqué fermé", "Boîtier papillon encrassé ou HS.", "Nettoyer le boîtier papillon."],
-  P2118: ["Courant du moteur de papillon", "Boîtier papillon, faisceau.", "Boîtier papillon et faisceau."],
-  P2119: ["Boîtier papillon : plage de fonctionnement", "Boîtier papillon encrassé ou usé.", "Nettoyer le boîtier papillon."],
-  P2135: ["Corrélation des capteurs de papillon / pédale", "Boîtier papillon, capteur de pédale, connecteur.", "Connecteurs du papillon et de la pédale."],
-  P2195: ["Sonde A/F banc 1 : bloquée en pauvre", "Prise d'air, sonde A/F en fin de vie, pression d'essence.", "Corrections carburant (test guidé), puis la sonde."],
-  P2196: ["Sonde A/F banc 1 : bloquée en riche", "Sonde A/F, injecteur qui fuit.", "Sonde A/F banc 1."],
-  P2197: ["Sonde A/F banc 2 : bloquée en pauvre", "Prise d'air, sonde A/F en fin de vie, pression d'essence.", "Corrections carburant (test guidé), puis la sonde."],
-  P2198: ["Sonde A/F banc 2 : bloquée en riche", "Sonde A/F, injecteur qui fuit.", "Sonde A/F banc 2."],
-  P2238: ["Circuit de la sonde A/F banc 1", "Sonde A/F ou faisceau.", "Connecteur de la sonde A/F banc 1."],
-  P2241: ["Circuit de la sonde A/F banc 1", "Sonde A/F ou faisceau.", "Connecteur de la sonde A/F banc 1."],
-  P2251: ["Circuit de masse de la sonde A/F banc 1", "Sonde A/F ou faisceau.", "Connecteur de la sonde A/F banc 1."],
-  P2254: ["Circuit de masse de la sonde A/F banc 2", "Sonde A/F ou faisceau.", "Connecteur de la sonde A/F banc 2."],
+  // Injection common rail
+  P0087: ["Pression de rampe trop basse", "Filtre à gasoil colmaté, air dans le circuit, vanne SCV de la pompe HP, injecteur avec trop de retour, pompe HP usée.", "Filtre à gasoil (et purge), puis test de retour des injecteurs (leak-off)."],
+  P0088: ["Pression de rampe trop haute", "Limiteur de pression de rampe, vanne SCV collée, capteur de pression de rampe.", "Connecteur et valeur du capteur de pression de rampe, puis SCV."],
+  P0093: ["Fuite de gasoil détectée (grosse fuite)", "Fuite externe sur tuyau HP ou raccord, injecteur bloqué ouvert, limiteur de pression qui fuit.", "Chercher une fuite visible moteur tournant (prudence : pression très élevée, ne pas toucher)."],
+  P0190: ["Capteur de pression de rampe : circuit", "Capteur ou connecteur sur la rampe, faisceau.", "Connecteur du capteur (oxydation), alimentation 5 V."],
+  P0191: ["Capteur de pression de rampe : valeur incohérente", "Capteur défaillant, pression réellement anormale (filtre, SCV).", "Comparer la pression au ralenti (≈ 25–45 MPa) avec un autre relevé."],
+  P0192: ["Capteur de pression de rampe : signal trop bas", "Connecteur, faisceau à la masse, capteur.", "Connecteur du capteur sur la rampe."],
+  P0193: ["Capteur de pression de rampe : signal trop haut", "Connecteur débranché, fil coupé, capteur.", "Connecteur du capteur sur la rampe."],
+  P0627: ["Commande de la pompe à gasoil (SCV) : circuit ouvert", "Vanne SCV de la pompe HP, connecteur, faisceau.", "Connecteur de la SCV sur la pompe HP, résistance de la bobine."],
+  P0628: ["Commande de la pompe à gasoil (SCV) : signal bas", "Court-circuit à la masse du faisceau ou de la SCV.", "Faisceau entre calculateur et SCV."],
+  P1229: ["Système de pompe à gasoil (Toyota)", "Vanne SCV collée (gasoil sale ou eau), pompe HP, filtre colmaté.", "Filtre à gasoil, eau dans le décanteur, puis SCV."],
+  P1601: ["Correction des injecteurs (Toyota)", "Codes de correction des injecteurs (QR / 30 caractères) non enregistrés après changement d'injecteur ou de calculateur.", "Enregistrer les codes injecteurs avec l'outil Toyota (Techstream)."],
+  P0200: ["Circuit des injecteurs", "Driver d'injecteurs (EDU), faisceau, injecteur.", "Connecteurs des injecteurs et de l'EDU."],
+  P0201: ["Circuit injecteur cylindre 1", "Injecteur 1, connecteur, faisceau.", "Connecteur de l'injecteur 1."],
+  P0202: ["Circuit injecteur cylindre 2", "Injecteur 2, connecteur, faisceau.", "Connecteur de l'injecteur 2."],
+  P0203: ["Circuit injecteur cylindre 3", "Injecteur 3, connecteur, faisceau.", "Connecteur de l'injecteur 3."],
+  P0204: ["Circuit injecteur cylindre 4", "Injecteur 4, connecteur, faisceau.", "Connecteur de l'injecteur 4."],
+  // Turbo
+  P0045: ["Commande de l'actionneur du turbo : circuit", "Actionneur de géométrie variable (VNT), connecteur, faisceau.", "Connecteur de l'actionneur du turbo."],
+  P0046: ["Commande de l'actionneur du turbo : performance", "Ailettes du turbo (VNT) grippées par la calamine, actionneur.", "Mouvement de la tige de l'actionneur, calamine (souvent liée à l'EGR)."],
+  P0234: ["Suralimentation trop élevée (overboost)", "Ailettes du turbo (VNT) bloquées fermées, actionneur, capteur de pression d'admission.", "Libre mouvement de l'actionneur VNT, capteur de pression."],
+  P0299: ["Suralimentation insuffisante (underboost)", "Durite de turbo ou d'intercooler fendue / déboîtée, collier desserré, ailettes VNT grippées, EGR bloquée ouverte, turbo usé.", "Durites et colliers entre turbo, intercooler et admission (traces d'huile = fuite)."],
+  P1251: ["Moteur de commande du turbo (Toyota)", "Actionneur électrique du turbo (VNT), connecteur, ailettes grippées.", "Connecteur et mouvement de l'actionneur."],
+  // Air, admission, EGR
+  P0100: ["Circuit du débitmètre d'air (MAF)", "MAF débranché, connecteur oxydé, faisceau.", "Connecteur du MAF."],
+  P0101: ["Débitmètre d'air (MAF) : valeur incohérente", "MAF encrassé, fuite d'air après le MAF, EGR bloquée ouverte, filtre à air bouché.", "Filtre à air, nettoyage du MAF (nettoyant MAF uniquement), durites d'admission."],
+  P0102: ["Débitmètre d'air (MAF) : signal trop bas", "Connecteur, MAF HS.", "Connecteur et état du MAF."],
+  P0103: ["Débitmètre d'air (MAF) : signal trop haut", "Court-circuit, MAF HS.", "Faisceau du MAF."],
+  P0105: ["Capteur de pression d'admission (MAP) : circuit", "Capteur, connecteur, durite à dépression du capteur.", "Connecteur et durite du capteur de pression."],
+  P0106: ["Capteur de pression d'admission (MAP) : valeur incohérente", "Capteur encrassé, durite fendue, fuite de suralimentation.", "Durite du capteur, durites de turbo."],
+  P0107: ["Capteur de pression d'admission : signal trop bas", "Connecteur, capteur.", "Connecteur du capteur de pression."],
+  P0108: ["Capteur de pression d'admission : signal trop haut", "Connecteur, capteur, overboost réel.", "Connecteur, puis actionneur du turbo."],
+  P0110: ["Circuit de la sonde de température d'admission", "Sonde (souvent dans le MAF), connecteur.", "Connecteur du MAF / de la sonde."],
+  P0400: ["Système EGR : débit incorrect", "Vanne EGR encrassée ou collée (très fréquent sur 1KD), collecteur d'admission bouché par la calamine.", "Démonter et nettoyer la vanne EGR et l'entrée du collecteur."],
+  P0401: ["Système EGR : débit insuffisant", "Vanne EGR ou conduit EGR bouché par la calamine, refroidisseur EGR encrassé.", "Nettoyage de la vanne EGR et des conduits."],
+  P0403: ["Circuit de commande de la vanne EGR", "Moteur de la vanne EGR, connecteur, faisceau.", "Connecteur de la vanne EGR."],
+  P0404: ["Vanne EGR : plage de fonctionnement", "Vanne EGR collée par la calamine, capteur de position de la vanne.", "Nettoyage de la vanne EGR."],
+  P0405: ["Capteur de position de la vanne EGR : signal bas", "Capteur de la vanne EGR, connecteur.", "Connecteur de la vanne EGR."],
+  P0406: ["Capteur de position de la vanne EGR : signal haut", "Capteur de la vanne EGR, connecteur.", "Connecteur de la vanne EGR."],
+  P0488: ["Volet d'admission diesel : plage de fonctionnement", "Volet d'admission (diesel throttle) encrassé ou bloqué, moteur du volet.", "Nettoyage du volet d'admission (souvent avec l'EGR)."],
+  P2228: ["Capteur de pression atmosphérique : signal bas", "Capteur intégré au calculateur.", "Revérifier après effacement ; sinon calculateur."],
+  P2229: ["Capteur de pression atmosphérique : signal haut", "Capteur intégré au calculateur.", "Revérifier après effacement ; sinon calculateur."],
+  // Températures, capteurs moteur
+  P0115: ["Circuit de la sonde de température moteur", "Sonde, connecteur, faisceau.", "Connecteur de la sonde."],
+  P0116: ["Sonde de température moteur : valeur incohérente", "Sonde défaillante, thermostat bloqué ouvert.", "Vérifier que le moteur atteint 80–90 °C."],
+  P0117: ["Sonde de température moteur : signal trop bas", "Sonde ou faisceau à la masse.", "Connecteur et sonde."],
+  P0118: ["Sonde de température moteur : signal trop haut", "Connecteur débranché, fil coupé.", "Connecteur de la sonde."],
+  P0128: ["Thermostat : température trop basse", "Thermostat bloqué ouvert.", "Le moteur reste sous 75 °C en roulant ? → thermostat."],
+  P0180: ["Sonde de température du gasoil : circuit", "Sonde sur la pompe HP, connecteur.", "Connecteur de la sonde de température gasoil."],
+  P0335: ["Capteur de position du vilebrequin", "Capteur, connecteur, faisceau, couronne de cible.", "Connecteur et état du capteur."],
+  P0340: ["Capteur d'arbre à cames", "Capteur, connecteur, faisceau.", "Connecteur et état du capteur."],
+  P0120: ["Capteur de position du volet d'admission", "Volet d'admission diesel, connecteur.", "Connecteur du volet d'admission."],
+  P2120: ["Capteur de position de la pédale d'accélérateur", "Pédale (capteur intégré), connecteur.", "Connecteur de la pédale."],
+  P2121: ["Capteur de pédale d'accélérateur : plage", "Capteur de pédale usé.", "Connecteur, puis pédale complète."],
+  P2125: ["Capteur de pédale d'accélérateur (piste 2)", "Pédale, connecteur.", "Connecteur de la pédale."],
+  P2138: ["Corrélation des deux pistes de la pédale", "Pédale d'accélérateur usée, connecteur.", "Connecteur, puis pédale complète."],
+  // Démarrage, préchauffage, électricité
+  P0380: ["Circuit de préchauffage (bougies)", "Relais de préchauffage, fusible, bougie de préchauffage HS.", "Fusible et relais de préchauffage, résistance des bougies."],
+  P0382: ["Circuit de préchauffage B", "Relais ou faisceau de préchauffage.", "Relais et fusible de préchauffage."],
+  P0560: ["Tension du système", "Batterie, alternateur, masses.", "Tension batterie moteur arrêté et tournant."],
+  P0562: ["Tension du système trop basse", "Alternateur, courroie, batterie usée.", "Tension moteur tournant (13,5–14,7 V attendu)."],
+  P0563: ["Tension du système trop haute", "Régulateur d'alternateur.", "Tension moteur tournant."],
+  P0617: ["Circuit du démarreur : signal haut", "Relais de démarreur, contacteur.", "Relais de démarreur."],
+  P0606: ["Calculateur moteur (ECU) : défaut interne", "Calculateur, alimentation, masses.", "Masses moteur et batterie, puis calculateur."],
+  // Vitesse, boîte
+  P0500: ["Capteur de vitesse du véhicule", "Capteur de vitesse, connecteur, ABS.", "Le compteur de vitesse fonctionne-t-il ?"],
+  P0705: ["Capteur de position du levier de vitesse", "Contacteur de position (boîte auto), réglage.", "Réglage du contacteur, connecteur."],
+  P0710: ["Sonde de température de la boîte", "Sonde ou faisceau.", "Connecteur sur la boîte."],
+  P0741: ["Embrayage de convertisseur de couple", "Électrovanne, huile de boîte usée.", "Niveau et état de l'huile de boîte."],
+  P0300: ["Ratés de combustion aléatoires / plusieurs cylindres", "Injecteurs (débit de retour trop élevé), joint d'injecteur qui fuit (souffle), air dans le gasoil, compression faible.", "Test de retour des injecteurs (leak-off), puis joints d'injecteurs."],
 };
 
 function dtcInfo(code) {
   code = (code || "").toUpperCase();
   if (DTC_FR[code]) { const [t, c, v] = DTC_FR[code]; return { titre: t, causes: c, verifier: v, connu: true }; }
-  const m = code.match(/^P030([1-6])$/);
+  const m = code.match(/^P030([1-4])$/);
   if (m) {
-    const cyl = +m[1], banc = cyl % 2 ? 1 : 2;
-    return { titre: `Ratés d'allumage cylindre ${cyl} (banc ${banc})`, connu: true,
-      causes: "Bougie usée, bobine du cylindre, injecteur encrassé, compression faible.",
-      verifier: `Échanger la bobine ${cyl} avec un autre cylindre : si le raté change de cylindre → bobine. Sinon bougie, puis injecteur.` };
+    const cyl = +m[1];
+    return { titre: `Ratés de combustion cylindre ${cyl}`, connu: true,
+      causes: `Injecteur ${cyl} (débit de retour trop élevé ou pulvérisation), joint de l'injecteur ${cyl} qui laisse passer les gaz, compression faible.`,
+      verifier: `Test de retour (leak-off) : l'injecteur ${cyl} renvoie-t-il plus de gasoil que les autres ? Puis bruit de souffle / calamine autour de l'injecteur.` };
   }
   const fam = { P: "Moteur / boîte", C: "Châssis (ABS…)", B: "Carrosserie (airbag, clim…)", U: "Réseau de communication" }[code[0]] || "Inconnu";
   return { titre: `Code ${code} (${fam})`, causes: "Pas encore dans le dictionnaire de l'application.",
-    verifier: `Chercher « ${code} Prado 1GR-FE » sur internet.`, connu: false };
+    verifier: `Chercher « ${code} Prado 1KD-FTV » sur internet.`, connu: false };
 }
 
 function dtcHtml(code, badge) {
@@ -116,29 +104,30 @@ function dtcHtml(code, badge) {
 }
 
 /* ---------------- 2. Données figées au moment du défaut (freeze frame) ---------------- */
-const FREEZE_KEYS = ["rpm", "speed", "coolant", "load", "throttle", "maf", "intake", "timing", "stft1", "ltft1", "stft2", "ltft2"];
+const FREEZE_KEYS = ["rpm", "speed", "coolant", "load", "maf", "intake", "map", "boost", "rail", "egr_cmd"];
 
 function freezeHtml(ff, META) {
   if (!ff || !ff.dtc) return '<small>Aucune donnée figée enregistrée par le calculateur.</small>';
-  const v = ff.values || {};
-  const f = k => v[k] == null ? null : (Math.abs(v[k]) >= 100 ? Math.round(v[k]) : (+v[k]).toFixed(1));
+  const v = Object.assign({}, ff.values || {});
+  if (v.map != null && v.boost == null) v.boost = Math.max(0, (v.map - (v.baro ?? 101.3)) / 100);
+  const f = k => v[k] == null ? null : (Math.abs(v[k]) >= 100 ? Math.round(v[k]) : (+v[k]).toFixed(k === "boost" ? 2 : 1));
   const rows = FREEZE_KEYS.filter(k => v[k] != null)
     .map(k => `<div class="tile"><div class="l">${META[k]?.l || META[k]?.label || k}</div><div class="v">${f(k)}<span class="u">${META[k]?.u || META[k]?.unit || ""}</span></div></div>`).join("");
   // Lecture rapide
   const notes = [];
-  if (v.rpm != null) notes.push(v.rpm < 1000 ? "au ralenti" : v.rpm < 2000 ? "à bas régime" : v.rpm < 3500 ? "à régime moyen" : "à régime élevé");
+  if (v.rpm != null) notes.push(v.rpm < 1000 ? "au ralenti" : v.rpm < 2000 ? "à bas régime" : v.rpm < 3000 ? "à régime moyen" : "à régime élevé");
+  if (v.load != null) notes.push(v.load > 70 ? "en forte charge" : v.load < 25 ? "en faible charge" : "en charge moyenne");
   if (v.coolant != null) notes.push(v.coolant < 70 ? "moteur froid" : "moteur chaud");
-  for (const b of ["1", "2"]) {
-    const t = (v["stft" + b] ?? 0) + (v["ltft" + b] ?? 0);
-    if (v["ltft" + b] != null && Math.abs(t) > 10) notes.push(`banc ${b} ${t > 0 ? "pauvre" : "riche"} (${t > 0 ? "+" : ""}${t.toFixed(0)} %)`);
-  }
+  if (v.boost != null && v.load > 70 && v.rpm > 2000) notes.push(`turbo à ${v.boost.toFixed(2)} bar${v.boost < 0.6 ? " (faible pour une forte charge)" : ""}`);
+  if (v.rail != null) notes.push(`pression de rampe ${Math.round(v.rail)} MPa`);
   return `<div class="ffh">Code qui a déclenché l'enregistrement : <b>${ff.dtc}</b> — ${dtcInfo(ff.dtc).titre}</div>
     ${notes.length ? `<div class="ffn">Le défaut est apparu ${notes.join(", ")}.</div>` : ""}
     <div class="grid">${rows}</div>`;
 }
 
-/* ---------------- 3. Test moteur guidé ---------------- */
-const IDLE_S = 60, HOLD_S = 30;
+/* ---------------- 3. Test moteur guidé (diesel) ---------------- */
+// Ralenti puis 2 500 tr/min à vide : stabilité du ralenti, pression de rampe, EGR, débit d'air.
+const IDLE_S = 60, HOLD_S = 30, WARM_C = 70;
 
 class GuidedTest {
   // opts : { el, onSimTarget(target|null) }
@@ -149,16 +138,16 @@ class GuidedTest {
 
   tick(v) {
     if (["idle0", "done"].includes(this.phase)) return;
-    const rpm = v.rpm, thr = v.throttle ?? 0;
+    const rpm = v.rpm, pedal = v.pedal ?? 0;
     if (rpm == null) { this.msg = "Pas de régime moteur reçu : vérifie la connexion."; return this.draw(); }
     if (rpm < 300) { this.msg = "Démarre le moteur."; return this.draw(); }
     if (this.phase === "warm") {
-      if (v.coolant != null && v.coolant < 75) { this.msg = `Moteur trop froid (${v.coolant.toFixed(0)} °C). Laisse chauffer jusqu'à 75 °C minimum, ou roule 10 min.`; return this.draw(); }
+      if (v.coolant != null && v.coolant < WARM_C) { this.msg = `Moteur trop froid (${v.coolant.toFixed(0)} °C). Laisse chauffer jusqu'à ${WARM_C} °C minimum, ou roule 10 à 15 min.`; return this.draw(); }
       this.phase = "idle"; this.t = 0; this.t0 = null;
     }
     const now = Date.now();
     if (this.phase === "idle") {
-      if (rpm > 1000 || thr > 35) { this.msg = "Ne touche pas l'accélérateur : laisse au ralenti."; this.t = 0; this.t0 = null; this.samples.idle = []; return this.draw(); }
+      if (rpm > 1100 || pedal > 25) { this.msg = "Ne touche pas l'accélérateur : laisse au ralenti."; this.t = 0; this.t0 = null; this.samples.idle = []; return this.draw(); }
       if (!this.t0) this.t0 = now; this.t = (now - this.t0) / 1000;
       this.samples.idle.push(v); this.msg = "Ralenti : ne touche à rien, clim et phares éteints.";
       if (this.t >= IDLE_S) { this.phase = "hold"; this.t = 0; this.t0 = null; this.onSimTarget("2500"); }
@@ -177,7 +166,7 @@ class GuidedTest {
     const steps = [["warm", "Moteur chaud"], ["idle", `Ralenti ${IDLE_S} s`], ["hold", `2 500 tr/min ${HOLD_S} s`], ["done", "Verdict"]];
     const order = steps.map(s => s[0]), cur = order.indexOf(this.phase);
     if (this.phase === "idle0") {
-      this.el.innerHTML = `<small>Le test mesure les corrections carburant au ralenti puis à 2 500 tr/min, et en déduit la cause la plus probable.
+      this.el.innerHTML = `<small>Le test mesure la stabilité du ralenti, la pression de rampe, la vanne EGR et le débit d'air, au ralenti puis à 2 500 tr/min, et en déduit la cause la plus probable.
         Voiture à l'arrêt, frein à main serré, en P ou au point mort, moteur chaud.</small>
         <div class="btns" style="margin-top:8px"><button class="pri" data-gt="start">Démarrer le test</button></div>`;
     } else if (this.phase !== "done") {
@@ -199,38 +188,54 @@ class GuidedTest {
   }
 }
 
-function avg(arr, k) { const a = arr.map(v => v[k]).filter(x => x != null); return a.length ? a.reduce((s, x) => s + x, 0) / a.length : null; }
+function vals(arr, k) { return arr.map(v => v[k]).filter(x => x != null); }
+function avg(arr, k) { const a = vals(arr, k); return a.length ? a.reduce((s, x) => s + x, 0) / a.length : null; }
+function sd(arr, k) {
+  const a = vals(arr, k); if (a.length < 3) return null;
+  const m = a.reduce((s, x) => s + x, 0) / a.length;
+  return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / a.length);
+}
+
 function verdict(S) {
-  const tot = (ph, b) => { const s = avg(S[ph], "stft" + b), l = avg(S[ph], "ltft" + b); return s == null || l == null ? null : s + l; };
-  const fmt = x => x == null ? "–" : (x > 0 ? "+" : "") + x.toFixed(1) + " %";
-  const b1i = tot("idle", 1), b1h = tot("hold", 1), b2i = tot("idle", 2), b2h = tot("hold", 2);
+  const n = (x, d = 0) => x == null ? "–" : x.toFixed(d);
+  const rpmI = avg(S.idle, "rpm"), rpmSd = sd(S.idle, "rpm");
+  const railI = avg(S.idle, "rail"), railSd = sd(S.idle, "rail"), railH = avg(S.hold, "rail");
+  const egrI = avg(S.idle, "egr_err"), egrH = avg(S.hold, "egr_err");
   const mafI = avg(S.idle, "maf"), mafH = avg(S.hold, "maf");
-  const rows = [["Correction totale B1", fmt(b1i), fmt(b1h)]];
-  if (b2i != null) rows.push(["Correction totale B2", fmt(b2i), fmt(b2h)]);
-  if (mafI != null) rows.push(["Débit d'air (MAF)", mafI.toFixed(1) + " g/s", mafH == null ? "–" : mafH.toFixed(1) + " g/s"]);
+
+  const rows = [["Régime moyen", n(rpmI) + (rpmSd != null ? ` (± ${n(rpmSd)})` : ""), n(avg(S.hold, "rpm"))]];
+  if (railI != null) rows.push(["Pression de rampe", `${n(railI)} MPa${railSd != null ? ` (± ${n(railSd, 1)})` : ""}`, railH == null ? "–" : `${n(railH)} MPa`]);
+  if (egrI != null) rows.push(["Écart EGR (réel − consigne)", `${egrI > 0 ? "+" : ""}${n(egrI)} %`, egrH == null ? "–" : `${egrH > 0 ? "+" : ""}${n(egrH)} %`]);
+  if (mafI != null) rows.push(["Débit d'air (MAF)", `${n(mafI, 1)} g/s`, mafH == null ? "–" : `${n(mafH, 1)} g/s`]);
+
   const V = [], add = (level, t, d) => V.push({ level, t, d });
 
-  const banks = [[1, b1i, b1h], [2, b2i, b2h]].filter(b => b[1] != null);
-  if (!banks.length) { add("warn", "Pas de corrections carburant disponibles", "La voiture ne renvoie pas les fuel trims : test impossible."); return { rows, verdicts: V }; }
-  const lean = banks.filter(b => b[1] > 10 || b[2] > 10), rich = banks.filter(b => b[1] < -10 || b[2] < -10);
+  if (rpmSd != null && rpmSd > 25)
+    add("warn", "Ralenti instable", `Le régime varie de ± ${n(rpmSd)} tr/min (normal : moins de ± 15). Causes fréquentes sur 1KD : injecteur avec trop de retour, joint d'injecteur qui fuit, air dans le gasoil, filtre à gasoil colmaté.
+      À faire : test de retour des injecteurs (leak-off), et purge du circuit après changement du filtre.`);
 
-  if (!lean.length && !rich.length) {
-    add("info", "Mélange correct sur les deux bancs",
-      "L'essence et l'air sont bien dosés. Si le moteur a un problème (ratés, à-coups), cherche plutôt côté allumage : bougies et bobines (codes P030x), ou capteurs.");
+  if (railI == null) {
+    add("info", "Pression de rampe non disponible", "Le calculateur ne donne pas la pression de rampe en OBD générique : le test se limite au régime et à l'EGR. Un outil compatible Toyota (Techstream) affiche les données détaillées d'injection.");
+  } else {
+    if (railI < 22)
+      add("warn", "Pression de rampe basse au ralenti", `${n(railI)} MPa pour ≈ 25–45 MPa attendus. Filtre à gasoil colmaté, air dans le circuit, vanne SCV de la pompe HP, ou injecteur qui renvoie trop de gasoil.`);
+    if (railSd != null && railSd > 3)
+      add("warn", "Pression de rampe instable", `Elle varie de ± ${n(railSd, 1)} MPa au ralenti. Souvent la vanne SCV (gasoil sale ou eau), un filtre colmaté ou de l'air dans le circuit. Vide le décanteur d'eau du filtre.`);
+    if (railH != null && railH < railI + 10)
+      add("warn", "La pression ne monte pas avec le régime", `${n(railI)} → ${n(railH)} MPa entre ralenti et 2 500 tr/min. Pompe HP ou SCV qui n'arrivent pas à suivre, ou fuite interne d'un injecteur.`);
   }
-  for (const [b, i, h] of lean) {
-    const cyl = b === 1 ? "1-3-5" : "2-4-6";
-    if (h != null && i - h >= 6) add("warn", `Banc ${b} pauvre au ralenti, presque normal à 2 500 tr/min → prise d'air probable`,
-      `Une fuite d'air pèse beaucoup au ralenti (peu d'air aspiré) et presque plus en montant dans les tours. Cherche un sifflement, vérifie la durite PCV, les durites de dépression et le joint du collecteur d'admission côté cylindres ${cyl}.`);
-    else if (h != null && h >= i - 2) add("warn", `Banc ${b} pauvre aussi à 2 500 tr/min → manque d'essence ou MAF qui sous-estime l'air`,
-      (mafI != null && mafI < 2.5 ? `Le MAF au ralenti est bas (${mafI.toFixed(1)} g/s pour ≈ 3–5 attendus) : nettoie d'abord le MAF. ` : "") +
-      "Sinon : filtre à essence, pompe à essence, régulateur de pression, injecteurs encrassés.");
-    else add("warn", `Banc ${b} pauvre`, "Prise d'air ou injecteurs encrassés : vérifie les durites d'admission et la durite PCV.");
-  }
-  for (const [b] of rich) add("warn", `Banc ${b} trop riche`, "Injecteur qui fuit, pression d'essence trop haute, filtre à air bouché ou sonde A/F défaillante.");
-  if (lean.length === 1 && banks.length === 2 && !rich.length)
-    add("info", `Un seul banc touché (banc ${lean[0][0]})`, "La cause est locale à ce côté du V6 (prise d'air ou injecteur de ce banc), pas le MAF ni la pompe, qui touchent les deux bancs.");
-  if (lean.length === 2) add("info", "Les deux bancs sont pauvres", "Cause commune aux 6 cylindres : MAF, pression d'essence, ou prise d'air centrale (durite PCV, durite de frein).");
+
+  for (const [ph, e] of [["au ralenti", egrI], ["à 2 500 tr/min", egrH]])
+    if (e != null && Math.abs(e) > 20) {
+      add("warn", `La vanne EGR ne suit pas la consigne ${ph}`, `Écart moyen ${e > 0 ? "+" : ""}${n(e)} %. Sur le 1KD-FTV, c'est presque toujours la vanne EGR et l'entrée du collecteur d'admission encrassées par la calamine : démontage et nettoyage.`);
+      break;
+    }
+
+  if (mafI != null && mafH != null && mafH < mafI * 1.5)
+    add("info", "Débit d'air qui augmente peu", `${n(mafI, 1)} → ${n(mafH, 1)} g/s. Filtre à air bouché, MAF encrassé, ou EGR qui reste ouverte. Contrôle d'abord le filtre à air.`);
+
+  if (!V.some(x => x.level === "warn"))
+    add("info", "Injection et EGR normales à vide", "Rien d'anormal au ralenti et à 2 500 tr/min. Le turbo, lui, se juge en charge : lance un enregistrement pendant une accélération franche en 2e/3e (sur route sûre). En forte charge, attends ≈ 0,8 à 1,2 bar de pression turbo.");
 
   return { rows, verdicts: V };
 }

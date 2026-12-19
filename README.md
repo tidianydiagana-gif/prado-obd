@@ -1,10 +1,10 @@
 # Prado OBD
 
-Lecture des données moteur en temps réel (OBD-II / ELM327) pour la Toyota Prado 2008 4.0.
+Lecture des données moteur en temps réel (OBD-II / ELM327) pour la Toyota Prado 2008 3.0 D-4D diesel (1KD-FTV).
 Auteur : Tidiany Alassane Diagana
 
 - **Version iPhone** : `index.html` à la racine, publiée avec GitHub Pages, à ouvrir dans l'app Bluefy avec un adaptateur BLE.
-- **Version PC (Windows)** : dossier [`pc/`](pc/), Python + navigateur.
+- **Version PC (Windows)** : application `Prado.OBD.exe` dans l'onglet **Releases** (sources dans [`pc/`](pc/)).
 
 Voir `pc/README.md` pour l'installation sur PC.
 
@@ -16,10 +16,10 @@ Voir `pc/README.md` pour l'installation sur PC.
 
 Le bouton **Mode simulation** permet de tester sans voiture.
 
-## Nouveautés
+## Ce que l'appli surveille (diesel 1KD-FTV)
 
-- **Test moteur guidé** : mesure les corrections carburant au ralenti puis à 2 500 tr/min et donne la cause la plus probable (prise d'air, manque d'essence, MAF, un seul banc…).
-- **Codes en attente** (mode 07) en plus des codes confirmés, avec explication en français, causes fréquentes sur 1GR-FE et quoi vérifier en premier.
-- **Données au moment du défaut** (freeze frame, mode 02) : régime, température, corrections… au moment où le code a été enregistré.
+- **Turbo** (pression d'admission − pression atmosphérique), **pression de rampe** common rail, **vanne EGR** (consigne et écart), débit d'air, températures, batterie.
+- **Test moteur guidé** : ralenti puis 2 500 tr/min à l'arrêt ; juge la stabilité du ralenti, la pression de rampe, l'EGR et le débit d'air.
+- **Codes défaut** confirmés et en attente, expliqués en français pour le 1KD-FTV (injection, turbo, EGR, préchauffage…), avec les **données au moment du défaut**.
 
 Le fichier `diag.js` contient ce module commun ; une copie identique est dans `pc/static/diag.js`.

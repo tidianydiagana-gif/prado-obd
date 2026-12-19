@@ -1,6 +1,6 @@
 # Prado OBD — données moteur en temps réel
 
-Tableau de bord OBD-II pour la Toyota Prado 2008 4.0 essence (1GR-FE, V6), sur PC Windows.
+Tableau de bord OBD-II pour la Toyota Prado 2008 3.0 D-4D diesel (1KD-FTV : 4 cylindres, common rail, turbo), sur PC Windows.
 Auteur : Tidiany Alassane Diagana
 
 ## Application Windows (le plus simple)
@@ -37,7 +37,7 @@ Depuis les sources (avec Python) : `pip install -r requirements-app.txt`, puis d
 ### 2. Tester sans voiture
 
 Double-clic sur `lancer_simulation.bat` (ou `python prado_obd.py --sim`), puis ouvrir **http://localhost:5000**.
-La simulation reproduit volontairement un mélange pauvre sur le banc 1 et deux codes défaut, pour voir les alertes.
+La simulation reproduit volontairement une vanne EGR encrassée et une fuite sur une durite de turbo, avec deux codes défaut, pour voir les alertes.
 
 ### 3. Brancher sur la Prado
 
@@ -65,24 +65,29 @@ Ajouter `--baud 38400` pour certains adaptateurs Bluetooth.
 
 | Bloc | Contenu |
 |---|---|
-| Jauges | Régime, vitesse, température moteur, tension batterie, charge |
-| Diagnostic en direct | Alertes automatiques : surchauffe, charge alternateur, mélange pauvre/riche par banc, écart entre bancs, MAF faible au ralenti |
-| Fuel trims | Corrections courte/longue des deux bancs du V6 |
-| Sondes O2 | Courbe des 60 dernières secondes (amont/aval) + sondes A/F si présentes |
-| Codes défaut | Lecture et effacement (avec confirmation) |
-| Enregistrement | Bouton « Enregistrer le trajet » → fichier CSV dans `logs/`, ouvrable dans Excel |
+| Jauges | Régime, vitesse, température moteur, pression turbo, tension batterie, charge |
+| Diagnostic en direct | Alertes : surchauffe, charge alternateur, turbo faible ou en surpression, pression de rampe basse, vanne EGR qui ne suit pas, air d'admission trop chaud |
+| Turbo, injection et EGR | Pression turbo, pression de rampe (common rail), EGR commandée et écart EGR, débit d'air |
+| 60 dernières secondes | Courbes de la pression de rampe, du turbo et du régime |
+| Codes défaut | Lecture et effacement (avec confirmation), explications pour le 1KD-FTV |
+| Enregistrement | Bouton « Enregistrer le trajet » → fichier CSV, ouvrable dans Excel |
 
-Seuls les paramètres que la voiture fournit réellement sont affichés.
+Seuls les paramètres que la voiture fournit réellement sont affichés. Sur certaines Prado diesel de 2008,
+le calculateur donne peu de données en OBD générique : pour le détail de l'injection (correction par
+injecteur, débit de retour), il faut un outil compatible Toyota (Techstream).
 
-## 5. Lire les résultats pour un problème moteur
+## 5. Lire les résultats pour un problème moteur (1KD-FTV)
 
-- **Correction totale (courte + longue) > +10 %** sur un banc : mélange pauvre → chercher une prise d'air
-  (durites, joint de collecteur d'admission), MAF encrassé (nettoyant spécial MAF), pompe/filtre à essence.
-- **Un seul banc en cause** : le problème est d'un côté du moteur (injecteur, prise d'air locale).
-  Banc 1 = côté du cylindre n°1.
-- **Les deux bancs pauvres** : plutôt cause commune (MAF, pression d'essence).
+- **Ralenti** : ≈ 700–800 tr/min, stable (variation de moins de ± 15 tr/min). Un ralenti qui « galope »
+  oriente vers un injecteur qui renvoie trop de gasoil, un joint d'injecteur qui fuit, ou de l'air dans le gasoil.
+- **Pression de rampe** : ≈ 25–45 MPa au ralenti, jusqu'à 120–160 MPa en forte charge. Basse ou instable :
+  filtre à gasoil (et décanteur d'eau), vanne SCV de la pompe haute pression, injecteurs.
+- **Pression turbo** : ≈ 0 au ralenti, 0,8–1,2 bar en accélération franche. Trop faible : durite de turbo
+  ou d'intercooler fendue (traces d'huile), ailettes du turbo (VNT) grippées, EGR restée ouverte.
+- **Écart EGR** loin de 0 : vanne EGR et collecteur d'admission encrassés par la calamine, défaut très
+  fréquent sur ce moteur.
 - **Tension < 13,2 V moteur tournant** : alternateur ou courroie.
-- Toujours enregistrer un trajet (ralenti 2 min, puis 2 500 tr/min, puis route) avant de conclure.
+- Toujours enregistrer un trajet (ralenti 2 min, 2 500 tr/min à l'arrêt, puis accélérations sur route) avant de conclure.
 
 ## 6. Sécurité
 
@@ -93,5 +98,5 @@ Seuls les paramètres que la voiture fournit réellement sont affichés.
 
 ## 7. Diagnostic avancé
 
-- **Test moteur guidé** : moteur chaud, voiture à l'arrêt. 60 s de ralenti puis 30 s à 2 500 tr/min ; l'application compare les corrections et donne la cause probable.
+- **Test moteur guidé** : moteur chaud (70 °C minimum), voiture à l'arrêt. 60 s de ralenti puis 30 s à 2 500 tr/min ; l'application juge la stabilité du ralenti, la pression de rampe, la vanne EGR et le débit d'air, et donne la cause probable.
 - **Lire les codes** affiche les codes confirmés **et en attente**, en français, et les **données figées** au moment du défaut.

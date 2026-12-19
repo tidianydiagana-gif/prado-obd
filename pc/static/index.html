@@ -32,7 +32,7 @@
   .trims{grid-column:span 6} .o2{grid-column:span 6} .tiles{grid-column:span 7} .dtc{grid-column:span 5} .guided{grid-column:span 6} .freeze{grid-column:span 6}
   .btns{display:flex;gap:8px} button.pri{background:var(--acc);color:#fff} .tile .u{margin-left:3px}
   @media(max-width:900px){.trims,.o2,.tiles,.dtc,.guided,.freeze{grid-column:span 12}}
-  .trow{display:grid;grid-template-columns:120px 1fr 72px;align-items:center;gap:10px;margin:8px 0}
+  .trow{display:grid;grid-template-columns:140px 1fr 80px;align-items:center;gap:10px;margin:8px 0}
   .bar{position:relative;height:14px;background:#0b0e12;border-radius:7px}
   .bar .mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--mut)}
   .bar .f{position:absolute;top:0;bottom:0;border-radius:7px}
@@ -70,16 +70,17 @@
   </section>
 
   <section class="card trims">
-    <h2>Corrections carburant (fuel trims)</h2>
+    <h2>Turbo, injection et EGR</h2>
     <div id="trims"></div>
-    <small>Normal : correction courte + longue entre −10 % et +10 %. Positif = le calculateur ajoute de l'essence (mélange pauvre).</small>
+    <small>Turbo : ≈ 0 au ralenti, 0,8–1,2 bar en forte charge. Rampe : ≈ 25–45 MPa au ralenti, jusqu'à 120–160 MPa en charge.
+      Écart EGR : proche de 0 si la vanne suit la consigne.</small>
   </section>
 
   <section class="card o2">
-    <h2>Sondes O2 (60 dernières secondes)</h2>
+    <h2>Les 60 dernières secondes</h2>
     <canvas id="o2c"></canvas>
     <div class="legend" id="o2leg"></div>
-    <small>Sondes amont : doivent osciller vite entre ~0,1 et ~0,9 V. Sondes aval : plutôt stables (catalyseur OK). Si ta Prado a des sondes A/F en amont, regarde leur courant (≈ 0 mA = mélange idéal).</small>
+    <small>La pression de rampe doit suivre le régime sans à-coups. Le turbo ne monte vraiment qu'en charge (en roulant).</small>
   </section>
 
   <section class="card tiles">
@@ -111,14 +112,24 @@
 <script src="/static/diag.js"></script>
 <script>
 const GAUGES = [
-  {k:"rpm", l:"Régime", u:"tr/min", min:0, max:6500, warn:5200},
-  {k:"speed", l:"Vitesse", u:"km/h", min:0, max:200},
+  {k:"rpm", l:"Régime", u:"tr/min", min:0, max:4500, warn:3900},
+  {k:"speed", l:"Vitesse", u:"km/h", min:0, max:180},
   {k:"coolant", l:"Temp. moteur", u:"°C", min:40, max:120, warn:100, bad:105},
+  {k:"boost", l:"Turbo", u:"bar", min:0, max:1.6, warn:1.4, bad:1.6},
   {k:"voltage", l:"Batterie", u:"V", min:10, max:16, lowBad:12.0, bad:15.0},
   {k:"load", l:"Charge", u:"%", min:0, max:100},
 ];
-const O2KEYS = ["o2_b1s1","o2_b1s2","o2_b2s1","o2_b2s2"];
-const O2COL = ["#4ea1ff","#9ab8e0","#f5b84b","#e8cf9c"];
+const O2KEYS = ["rail","boost","rpm"];
+const O2COL = ["#4ea1ff","#f5b84b","#9ab8e0"];
+const HMAX = {rail:180, boost:1.8, rpm:4500};
+const HLAB = {rail:"Rampe (0–180 MPa)", boost:"Turbo (0–1,8 bar)", rpm:"Régime (0–4 500 tr/min)"};
+const BARS = [
+  {k:"boost",   l:"Turbo",            u:"bar", max:1.6, d:2, warn:x=>x>1.4},
+  {k:"rail",    l:"Pression rampe",   u:"MPa", max:180, d:0, warn:x=>false},
+  {k:"egr_cmd", l:"EGR commandée",    u:"%",   max:100, d:0, warn:x=>false},
+  {k:"egr_err", l:"Écart EGR",        u:"%",   max:50,  d:0, center:true, warn:x=>Math.abs(x)>20},
+  {k:"maf",     l:"Débit d'air",      u:"g/s", max:150, d:1, warn:x=>false},
+];
 let META = {}, SUPPORTED = [], SOURCE = "";
 const hist = Object.fromEntries(O2KEYS.map(k=>[k,[]]));
 
@@ -162,13 +173,15 @@ function render(d){
   document.getElementById("alerts").innerHTML = al.length? al.map(a=>`<div class="al ${a.level}">${a.msg}</div>`).join("")
     : '<span class="none">Aucune anomalie détectée.</span>';
 
-  const tr=[["stft1","Courte banc 1"],["ltft1","Longue banc 1"],["stft2","Courte banc 2"],["ltft2","Longue banc 2"]].filter(([k])=>SUPPORTED.includes(k));
-  document.getElementById("trims").innerHTML = tr.map(([k,l])=>{
-    const x=v[k]; if(x==null) return `<div class="trow"><span>${l}</span><div class="bar"><div class="mid"></div></div><span class="num">–</span></div>`;
-    const w=Math.min(50,Math.abs(x)/25*50), col=Math.abs(x)>10?"#f5b84b":"#3ecf8e";
-    const pos = x>=0?`left:50%;width:${w}%`:`left:${50-w}%;width:${w}%`;
-    return `<div class="trow"><span>${l}</span><div class="bar"><div class="mid"></div><div class="f" style="${pos};background:${col}"></div></div><span class="num">${x>0?"+":""}${(+x).toFixed(1)} %</span></div>`;
-  }).join("") || "<small>Non disponible sur ce véhicule.</small>";
+  const tr=BARS.filter(b=>SUPPORTED.includes(b.k));
+  document.getElementById("trims").innerHTML = tr.map(b=>{
+    const x=v[b.k]; if(x==null) return `<div class="trow"><span>${b.l}</span><div class="bar"></div><span class="num">–</span></div>`;
+    const col=b.warn(x)?"#f5b84b":"#3ecf8e";
+    let pos;
+    if(b.center){ const w=Math.min(50,Math.abs(x)/b.max*50); pos = x>=0?`left:50%;width:${w}%`:`left:${50-w}%;width:${w}%`; }
+    else pos=`left:0;width:${Math.max(0,Math.min(100,x/b.max*100))}%`;
+    return `<div class="trow"><span>${b.l}</span><div class="bar">${b.center?'<div class="mid"></div>':""}<div class="f" style="${pos};background:${col}"></div></div><span class="num">${b.center&&x>0?"+":""}${(+x).toFixed(b.d)} ${b.u}</span></div>`;
+  }).join("") || "<small>Non disponible sur ce véhicule en OBD générique.</small>";
 
   document.getElementById("tiles").innerHTML = SUPPORTED.map(k=>`<div class="tile"><div class="l">${META[k]?.label||k}</div><div class="v">${fmt(v[k])}<span class="u">${META[k]?.unit||""}</span></div></div>`).join("");
 
@@ -183,11 +196,11 @@ function drawO2(now){
   const x=cv.getContext("2d"); x.scale(dpr,dpr);
   const W=cv.clientWidth,H=cv.clientHeight;
   x.strokeStyle="#262c36"; x.fillStyle="#8b95a5"; x.font="11px system-ui";
-  for(const val of [0,0.45,0.9]){ const y=H-6-(val/1.0)*(H-16); x.beginPath(); x.moveTo(30,y); x.lineTo(W,y); x.stroke(); x.fillText(val.toFixed(2),0,y+4); }
+  for(const val of [0,0.5,1]){ const y=H-6-val*(H-16); x.beginPath(); x.moveTo(30,y); x.lineTo(W,y); x.stroke(); x.fillText(Math.round(val*100)+" %",0,y+4); }
   O2KEYS.forEach((k,i)=>{
     const h=hist[k]; if(h.length<2) return;
     x.strokeStyle=O2COL[i]; x.lineWidth=2; x.beginPath();
-    h.forEach(([t,val],j)=>{ const px=30+(W-30)*(1-(now-t)/60000), py=H-6-Math.min(1,val)*(H-16); j?x.lineTo(px,py):x.moveTo(px,py); });
+    h.forEach(([t,val],j)=>{ const px=30+(W-30)*(1-(now-t)/60000), py=H-6-Math.min(1,val/HMAX[k])*(H-16); j?x.lineTo(px,py):x.moveTo(px,py); });
     x.stroke();
   });
 }
@@ -197,7 +210,7 @@ async function init(){
   META=m.params; SUPPORTED=m.supported; SOURCE=m.source;
   document.getElementById("src").textContent = m.source;
   document.getElementById("proto").textContent = m.info?.protocol ? m.info.protocol + (m.info.vin? " · VIN "+m.info.vin:"") : "";
-  document.getElementById("o2leg").innerHTML = O2KEYS.map((k,i)=>SUPPORTED.includes(k)?`<i style="background:${O2COL[i]}"></i>${META[k].label}`:"").join("");
+  document.getElementById("o2leg").innerHTML = O2KEYS.map((k,i)=>SUPPORTED.includes(k)?`<i style="background:${O2COL[i]}"></i>${HLAB[k]}`:"").join("");
   if(m.desktop){ document.getElementById("modeBtn").hidden=false; document.getElementById("logsBtn").hidden=false; }
   buildGauges();
   const es = new EventSource("/api/stream");

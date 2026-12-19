@@ -85,13 +85,13 @@
   </section>
 
   <section class="card">
-    <h2>Corrections carburant</h2>
+    <h2>Turbo, injection et EGR</h2>
     <div id="trims"><small>—</small></div>
-    <small>Normal : courte + longue entre −10 % et +10 %. Positif = mélange pauvre.</small>
+    <small>Turbo : ≈ 0 au ralenti, 0,8–1,2 bar en forte charge. Rampe : ≈ 25–45 MPa au ralenti. Écart EGR : proche de 0 si la vanne suit.</small>
   </section>
 
   <section class="card">
-    <h2>Sondes O2 (60 s)</h2>
+    <h2>Les 60 dernières secondes</h2>
     <canvas id="o2c"></canvas>
     <div class="legend" id="o2leg"></div>
   </section>
@@ -130,30 +130,31 @@
 <script>
 "use strict";
 /* ======================= Paramètres OBD (mode 01) ======================= */
-const pct = b => b[0]*100/255, trim = b => (b[0]-128)*100/128;
+const pct = b => b[0]*100/255, u16 = b => b[0]*256+b[1];
 const PIDS = [
-  {k:"rpm",      pid:0x0C, l:"Régime moteur",          u:"tr/min", f:b=>(b[0]*256+b[1])/4},
-  {k:"speed",    pid:0x0D, l:"Vitesse",                u:"km/h",   f:b=>b[0]},
-  {k:"coolant",  pid:0x05, l:"Température liquide",    u:"°C",     f:b=>b[0]-40},
-  {k:"load",     pid:0x04, l:"Charge moteur",          u:"%",      f:pct},
-  {k:"throttle", pid:0x11, l:"Papillon",               u:"%",      f:pct},
-  {k:"intake",   pid:0x0F, l:"Température admission",  u:"°C",     f:b=>b[0]-40},
-  {k:"maf",      pid:0x10, l:"Débit d'air (MAF)",      u:"g/s",    f:b=>(b[0]*256+b[1])/100},
-  {k:"timing",   pid:0x0E, l:"Avance allumage",        u:"°",      f:b=>b[0]/2-64},
-  {k:"stft1",    pid:0x06, l:"Correction courte B1",   u:"%",      f:trim},
-  {k:"ltft1",    pid:0x07, l:"Correction longue B1",   u:"%",      f:trim},
-  {k:"stft2",    pid:0x08, l:"Correction courte B2",   u:"%",      f:trim},
-  {k:"ltft2",    pid:0x09, l:"Correction longue B2",   u:"%",      f:trim},
-  {k:"o2_b1s1",  pid:0x14, l:"Sonde O2 B1S1",          u:"V",      f:b=>b[0]/200},
-  {k:"o2_b1s2",  pid:0x15, l:"Sonde O2 B1S2 (aval)",   u:"V",      f:b=>b[0]/200},
-  {k:"o2_b2s1",  pid:0x18, l:"Sonde O2 B2S1",          u:"V",      f:b=>b[0]/200},
-  {k:"o2_b2s2",  pid:0x19, l:"Sonde O2 B2S2 (aval)",   u:"V",      f:b=>b[0]/200},
-  ...[1,2,3,4,5,6,7,8].map(i=>({k:"af_s"+i, pid:0x33+i, l:`Sonde A/F n°${i} (courant)`, u:"mA",
-                                f:b=>(b[2]*256+b[3])/256-128})),
-  {k:"runtime",  pid:0x1F, l:"Temps depuis démarrage", u:"s",      f:b=>b[0]*256+b[1]},
+  {k:"rpm",       pid:0x0C, l:"Régime moteur",             u:"tr/min", f:b=>u16(b)/4},
+  {k:"speed",     pid:0x0D, l:"Vitesse",                   u:"km/h",   f:b=>b[0]},
+  {k:"coolant",   pid:0x05, l:"Température liquide",       u:"°C",     f:b=>b[0]-40},
+  {k:"load",      pid:0x04, l:"Charge moteur",             u:"%",      f:pct},
+  {k:"pedal",     pid:0x49, l:"Pédale d'accélérateur",     u:"%",      f:pct},
+  {k:"throttle",  pid:0x11, l:"Volet d'admission",         u:"%",      f:pct},
+  {k:"intake",    pid:0x0F, l:"Température admission",     u:"°C",     f:b=>b[0]-40},
+  {k:"maf",       pid:0x10, l:"Débit d'air (MAF)",         u:"g/s",    f:b=>u16(b)/100},
+  {k:"map",       pid:0x0B, l:"Pression admission (abs.)", u:"kPa",    f:b=>b[0]},
+  {k:"baro",      pid:0x33, l:"Pression atmosphérique",    u:"kPa",    f:b=>b[0]},
+  {k:"rail",      pid:0x23, l:"Pression de rampe",         u:"MPa",    f:b=>u16(b)*10/1000},
+  {k:"egr_cmd",   pid:0x2C, l:"EGR commandée",             u:"%",      f:pct},
+  {k:"egr_err",   pid:0x2D, l:"Écart EGR (réel − consigne)", u:"%",    f:b=>(b[0]-128)*100/128},
+  {k:"fuel_rate", pid:0x5E, l:"Consommation instantanée",  u:"L/h",    f:b=>u16(b)/20},
+  {k:"inj_timing",pid:0x5D, l:"Avance à l'injection",      u:"°",      f:b=>u16(b)/128-210},
+  {k:"oil",       pid:0x5C, l:"Température huile",         u:"°C",     f:b=>b[0]-40},
+  {k:"runtime",   pid:0x1F, l:"Temps depuis démarrage",    u:"s",      f:u16},
 ];
+// Pression turbo (bar relatif) = pression admission − pression atmosphérique
+function addDerived(v){ if(v.map!=null) v.boost=+Math.max(0,(v.map-(v.baro??101.3))/100).toFixed(2); return v; }
+const BOOST = {k:"boost", l:"Pression turbo", u:"bar"};
 const VOLT = {k:"voltage", l:"Tension batterie", u:"V"};
-const META = Object.fromEntries([...PIDS, VOLT].map(p=>[p.k,p]));
+const META = Object.fromEntries([...PIDS, VOLT, BOOST].map(p=>[p.k,p]));
 
 /* ======================= Journal ======================= */
 const logEl = document.getElementById("log");
@@ -210,8 +211,13 @@ class BleTransport {
 /* ======================= Transport simulé (émule un ELM327) ======================= */
 let simTarget=null; // "idle" | "2500" | null (piloté par le test guidé)
 class SimTransport {
-  constructor(){ this.t0=Date.now(); this.dtc=["0171","0300"]; this.pending=["0174"]; }
-  async open(){ log("Simulation : Prado 2008 4.0, banc 1 pauvre, 2 codes défaut"); }
+  constructor(){ this.t0=Date.now(); this.dtc=["0299","0401"]; this.pending=["0101"]; }
+  async open(){ log("Simulation : Prado 2008 3.0 D-4D (1KD-FTV), vanne EGR encrassée et fuite de turbo, 2 codes défaut"); }
+  static bitmap(base){ // PIDs gérés par la simulation → réponse 01 00 / 20 / 40
+    const ok=[0x04,0x05,0x0B,0x0C,0x0D,0x0F,0x10,0x11,0x1F,0x23,0x2C,0x2D,0x33,0x49,0x5E];
+    let n=0; for(let i=1;i<=32;i++) if(ok.includes(base+i)||(i===32&&base<0x40)) n|=1<<(32-i);
+    return (n>>>0).toString(16).toUpperCase().padStart(8,"0");
+  }
   async send(cmd){
     await sleep(15);
     const t=(Date.now()-this.t0)/1000, d=(Math.sin(t/20)+1)/2, r=(a,b)=>a+Math.random()*(b-a);
@@ -219,31 +225,31 @@ class SimTransport {
     cmd=cmd.toUpperCase();
     if(cmd.startsWith("AT")){
       if(cmd==="ATRV") return (14.1+r(-.1,.1)).toFixed(1)+"V";
-      if(cmd==="ATDPN") return "A3"; if(cmd==="ATZ") return "ELM327 v1.5"; return "OK";
+      if(cmd==="ATDPN") return "A6"; if(cmd==="ATZ") return "ELM327 v1.5"; return "OK";
     }
-    if(cmd==="0100") return "41001F9F9983"; if(cmd==="0120") return "412000000001";
-    if(cmd==="0140") return "414000000000";
-    if(cmd==="03") return "43"+this.dtc.join("").padEnd(12,"0");
+    for(const base of [0x00,0x20,0x40]) if(cmd==="01"+h(base)) return "41"+h(base)+SimTransport.bitmap(base);
+    const n=x=>x.length.toString(16).toUpperCase().padStart(2,"0");   // CAN : 43 + nombre de codes
+    if(cmd==="03") return "43"+n(this.dtc)+this.dtc.join("");
     if(cmd==="04"){ this.dtc=[]; this.pending=[]; return "44"; }
-    if(cmd==="07") return "47"+this.pending.join("").padEnd(12,"0");
+    if(cmd==="07") return "47"+n(this.pending)+this.pending.join("");
     if(cmd.startsWith("02")&&cmd.length===6){
       if(!this.dtc.length) return "NO DATA";
-      const ff={0x02:"0171",0x0C:h(2450*4,4),0x0D:h(64),0x05:h(87+40),0x04:h(42*2.55),0x11:h(18*2.55),
-        0x10:h(1450,4),0x0F:h(78),0x0E:h((24+64)*2),0x06:h(128+4*1.28),0x07:h(128+18*1.28),0x08:h(128),0x09:h(128+2*1.28)};
+      const ff={0x02:"0299",0x0C:h(2850*4,4),0x0D:h(72),0x05:h(87+40),0x04:h(92*2.55),0x10:h(7850,4),0x0F:h(52+40),
+        0x0B:h(148),0x33:h(101),0x23:h(12100,4),0x2C:h(0)};
       const fp=parseInt(cmd.slice(2,4),16);
       return ff[fp]!==undefined?"42"+h(fp)+"00"+ff[fp]:"NO DATA";
     }
     const pid=parseInt(cmd.slice(2),16);
-    let rpm=700+d*2600+r(-40,40); const coolant=Math.max(80,Math.min(92,30+t*.6));
-    if(simTarget==="idle") rpm=720+r(-25,25); else if(simTarget==="2500") rpm=2500+r(-60,60);
-    // prise d'air simulée sur le banc 1 : très pauvre au ralenti, presque normal en montant
-    const lean1=Math.max(3,16-(rpm-700)/150);
-    const o2=()=>0.45+0.4*Math.sin(t*3+Math.random());
-    const vals={0x0C:h(rpm*4,4),0x0D:h(simTarget?0:d*110),0x05:h(coolant+40),0x04:h((20+d*55)*2.55),
-      0x11:h((simTarget==="idle"?16:simTarget==="2500"?22:12+d*50)*2.55),0x0F:h(78),0x10:h((simTarget?3.8+(rpm-700)*0.004:3.8+d*60)*100,4),0x0E:h((12+d*18+64)*2),
-      0x06:h(128+r(-2,3)*1.28),0x07:h(128+lean1*1.28),0x08:h(128+r(-3,3)*1.28),0x09:h(128+1.28),
-      0x14:h(o2()*200)+"FF",0x15:h(0.7*200)+"FF",0x18:h(o2()*200)+"FF",0x19:h(0.7*200)+"FF",
-      0x1F:h(t,4)};
+    let rpm=740+d*2400+r(-20,20), pedal=d*85;
+    if(simTarget==="idle"){ rpm=740+r(-10,10); pedal=0; } else if(simTarget==="2500"){ rpm=2500+r(-10,10); pedal=22; }
+    const load = simTarget ? (simTarget==="idle"?18:30) : 18+pedal/85*72;
+    const coolant=Math.max(78,Math.min(88,30+t*.6)), x=(rpm-740)/2400;
+    const egrCmd=Math.max(0,55-70*(load-18)/72), egrErr=egrCmd>10?30+r(-4,4):r(-3,3);
+    const boost=0.03+0.42*(load/90)**2+r(-.02,.02);          // fuite : plafonne vers 0,5 bar
+    const rail=32+95*x*(0.4+0.6*load/90)+r(-1,1), maf=10+75*x*(0.5+0.5*load/90)+r(-.5,.5);
+    const vals={0x0C:h(rpm*4,4),0x0D:h(simTarget?0:d*110),0x05:h(coolant+40),0x04:h(load*2.55),0x49:h(pedal*2.55),
+      0x11:h(88*2.55),0x0F:h(36+18*load/90+40),0x10:h(maf*100,4),0x0B:h(101+boost*100),0x33:h(101),
+      0x23:h(rail*100,4),0x2C:h(egrCmd*2.55),0x2D:h(128+egrErr*1.28),0x5E:h((0.9+14*x*load/90)*20,4),0x1F:h(t,4)};
     return vals[pid]!==undefined ? "41"+h(pid)+vals[pid] : "NO DATA";
   }
   close(){}
@@ -289,7 +295,7 @@ async function readFreeze(){
     try{ const b=bytesFor(await T.send("02"+p.pid.toString(16).toUpperCase().padStart(2,"0")+"00",3000),2,p.pid);
          if(b&&b.length>1) values[k]=+p.f(b.slice(1)).toFixed(2); }catch(e){}
   }
-  return {dtc, values};
+  return {dtc, values: addDerived(values)};
 }
 
 async function initElm(){
@@ -323,43 +329,51 @@ async function readAll(){
     if(!running) return v;
   }
   try{ const m=(await T.send("ATRV")).match(/(\d+\.?\d*)/); if(m) v.voltage=+m[1]; }catch(e){}
-  return v;
+  return addDerived(v);
 }
 
 /* ======================= Analyse ======================= */
 function analyse(v){
   const a=[], add=(level,msg)=>a.push({level,msg});
-  const rpm=v.rpm, on=rpm!=null&&rpm>300, c=v.coolant, u=v.voltage;
+  const rpm=v.rpm, on=rpm!=null&&rpm>300, c=v.coolant, u=v.voltage, load=v.load||0;
   if(c!=null){
     if(c>=105) add("danger",`Surchauffe : ${c.toFixed(0)} °C. Arrête-toi et laisse refroidir.`);
-    else if(c>=100) add("warn",`Température élevée : ${c.toFixed(0)} °C (normal ≈ 85–95 °C).`);
-    else if(on&&c<70&&(v.runtime||0)>900) add("warn",`Moteur froid après 15 min (${c.toFixed(0)} °C) : thermostat ?`);
+    else if(c>=100) add("warn",`Température élevée : ${c.toFixed(0)} °C (normal ≈ 80–95 °C).`);
+    else if(on&&c<65&&(v.runtime||0)>1200) add("warn",`Moteur froid après 20 min (${c.toFixed(0)} °C) : thermostat ?`);
   }
   if(u!=null){
     if(on&&u<13.2) add("warn",`Charge faible : ${u.toFixed(1)} V (attendu 13,5–14,7 V). Alternateur/courroie ?`);
     else if(on&&u>15) add("danger",`Surtension : ${u.toFixed(1)} V. Régulateur suspect.`);
-    else if(!on&&u<12.2) add("warn",`Batterie faible : ${u.toFixed(1)} V moteur arrêté.`);
+    else if(!on&&u<12.2) add("warn",`Batterie faible : ${u.toFixed(1)} V moteur arrêté (un diesel demande une batterie en bon état).`);
   }
-  for(const b of ["1","2"]){
-    const s=v["stft"+b], l=v["ltft"+b]; if(s==null||l==null) continue;
-    const t=s+l;
-    if(t>15) add("warn",`Banc ${b} trop pauvre (+${t.toFixed(0)} %) : prise d'air, MAF encrassé, pression d'essence ou injecteurs.`);
-    else if(t<-15) add("warn",`Banc ${b} trop riche (${t.toFixed(0)} %) : injecteur qui fuit, sonde ou pression d'essence.`);
+  const b=v.boost;
+  if(on&&b!=null){
+    if(b>1.6) add("danger",`Surpression turbo : ${b.toFixed(2)} bar. Actionneur du turbo (VNT) bloqué ? Lève le pied.`);
+    else if(load>80&&rpm>2200&&b<0.5) add("warn",`Turbo faible en pleine charge : ${b.toFixed(2)} bar (≈ 0,8–1,2 attendu). Durite de turbo ou d'intercooler, ailettes grippées, EGR restée ouverte.`);
   }
-  if(v.ltft1!=null&&v.ltft2!=null&&Math.abs(v.ltft1-v.ltft2)>10)
-    add("info",`Écart entre bancs (${v.ltft1.toFixed(0)} % / ${v.ltft2.toFixed(0)} %) : problème probablement d'un seul côté du V6.`);
-  if(on&&v.maf!=null&&rpm>600&&rpm<900&&(v.throttle||0)<20&&v.maf<2.5)
-    add("info",`MAF au ralenti bas (${v.maf.toFixed(1)} g/s, ≈ 3–5 attendu) : capteur à nettoyer ?`);
-  if(on&&rpm<500) add("warn","Ralenti très bas / instable.");
+  const rl=v.rail;
+  if(on&&rl!=null){
+    if(rpm<1000&&load<40&&rl<22) add("warn",`Pression de rampe basse au ralenti : ${rl.toFixed(0)} MPa (≈ 25–45 attendu). Filtre à gasoil, air, vanne SCV ou injecteur qui fuit.`);
+    else if(load>70&&rpm>2000&&rl<70) add("warn",`Pression de rampe basse en charge : ${rl.toFixed(0)} MPa. Filtre à gasoil colmaté ou pompe HP / SCV.`);
+  }
+  if(on&&v.egr_err!=null&&Math.abs(v.egr_err)>25)
+    add("warn",`La vanne EGR ne suit pas la consigne (écart ${v.egr_err>0?"+":""}${v.egr_err.toFixed(0)} %) : vanne encrassée ou collée, très fréquent sur 1KD-FTV.`);
+  if(on&&v.intake!=null&&v.intake>65&&load>60) add("info",`Air d'admission chaud en charge (${v.intake.toFixed(0)} °C) : intercooler encrassé ?`);
+  if(on&&rpm<550) add("warn","Ralenti très bas / instable (normal ≈ 700–800 tr/min).");
+  if(on&&Object.keys(v).length<=5) add("info","Le calculateur donne peu de données en OBD générique. Pour l'injection et le turbo en détail, il faut un outil compatible Toyota (Techstream).");
   return a;
 }
 
 /* ======================= Affichage ======================= */
-const GAUGES=[{k:"rpm",l:"Régime",u:"tr/min",min:0,max:6500,warn:5200},
-  {k:"speed",l:"Vitesse",u:"km/h",min:0,max:200},
+const GAUGES=[{k:"rpm",l:"Régime",u:"tr/min",min:0,max:4500,warn:3900},
   {k:"coolant",l:"Temp. moteur",u:"°C",min:40,max:120,warn:100,bad:105},
+  {k:"boost",l:"Turbo",u:"bar",min:0,max:1.6,warn:1.4,bad:1.6},
   {k:"voltage",l:"Batterie",u:"V",min:10,max:16,lowBad:12,bad:15}];
-const O2K=["o2_b1s1","o2_b1s2","o2_b2s1","o2_b2s2"], O2C=["#4ea1ff","#9ab8e0","#f5b84b","#e8cf9c"];
+const O2K=["rail","boost","rpm"], O2C=["#4ea1ff","#f5b84b","#9ab8e0"];
+const HMAX={rail:180,boost:1.8,rpm:4500}, HLAB={rail:"Rampe (0–180 MPa)",boost:"Turbo (0–1,8 bar)",rpm:"Régime (0–4 500)"};
+const BARS=[{k:"boost",l:"Turbo",u:"bar",max:1.6,d:2,warn:x=>x>1.4},{k:"rail",l:"Rampe",u:"MPa",max:180,d:0,warn:x=>false},
+  {k:"egr_cmd",l:"EGR commandée",u:"%",max:100,d:0,warn:x=>false},{k:"egr_err",l:"Écart EGR",u:"%",max:50,d:0,center:true,warn:x=>Math.abs(x)>20},
+  {k:"maf",l:"Débit d'air",u:"g/s",max:150,d:1,warn:x=>false}];
 let hist=Object.fromEntries(O2K.map(k=>[k,[]])), keys=[];
 
 function arc(p){const a0=Math.PI*5/6,a=a0+p*Math.PI*4/3,r=62,cx=85,cy=80;
@@ -378,23 +392,25 @@ function render(v){
     const a=document.getElementById("ga_"+g.k);a.setAttribute("d",arc(p));a.setAttribute("stroke",x==null?"#262c36":col(g,x));}
   const al=analyse(v);
   document.getElementById("alerts").innerHTML=al.length?al.map(a=>`<div class="al ${a.level}">${a.msg}</div>`).join(""):'<span class="none">Aucune anomalie détectée.</span>';
-  const tr=[["stft1","Courte B1"],["ltft1","Longue B1"],["stft2","Courte B2"],["ltft2","Longue B2"]].filter(([k])=>v[k]!=null);
-  document.getElementById("trims").innerHTML=tr.map(([k,l])=>{const x=v[k],w=Math.min(50,Math.abs(x)/25*50),c=Math.abs(x)>10?"#f5b84b":"#3ecf8e";
-    return `<div class="trow"><span>${l}</span><div class="bar"><div class="mid"></div><div class="f" style="${x>=0?`left:50%`:`left:${50-w}%`};width:${w}%;background:${c}"></div></div><span class="num">${x>0?"+":""}${x.toFixed(1)} %</span></div>`}).join("")||"<small>Non disponible.</small>";
+  const tr=BARS.filter(b=>v[b.k]!=null);
+  document.getElementById("trims").innerHTML=tr.map(b=>{const x=v[b.k],c=b.warn(x)?"#f5b84b":"#3ecf8e";
+    let pos; if(b.center){const w=Math.min(50,Math.abs(x)/b.max*50);pos=x>=0?`left:50%;width:${w}%`:`left:${50-w}%;width:${w}%`;}
+    else pos=`left:0;width:${Math.max(0,Math.min(100,x/b.max*100))}%`;
+    return `<div class="trow"><span>${b.l}</span><div class="bar">${b.center?'<div class="mid"></div>':""}<div class="f" style="${pos};background:${c}"></div></div><span class="num">${b.center&&x>0?"+":""}${x.toFixed(b.d)} ${b.u}</span></div>`}).join("")||"<small>Non disponible en OBD générique.</small>";
   keys=Object.keys(v);
   document.getElementById("tiles").innerHTML=keys.map(k=>`<div class="tile"><div class="l">${META[k]?.l||k}</div><div class="v">${fmt(v[k])}<span class="u">${META[k]?.u||""}</span></div></div>`).join("");
   const now=Date.now();
-  for(const k of O2K){if(v[k]!=null&&v[k]<1.27)hist[k].push([now,v[k]]);hist[k]=hist[k].filter(p=>now-p[0]<60000);}
-  document.getElementById("o2leg").innerHTML=O2K.map((k,i)=>v[k]!=null?`<i style="background:${O2C[i]}"></i>${META[k].l}`:"").join("");
+  for(const k of O2K){if(v[k]!=null)hist[k].push([now,v[k]]);hist[k]=hist[k].filter(p=>now-p[0]<60000);}
+  document.getElementById("o2leg").innerHTML=O2K.map((k,i)=>v[k]!=null?`<i style="background:${O2C[i]}"></i>${HLAB[k]}`:"").join("");
   drawO2(now);
 }
 function drawO2(now){
   const cv=document.getElementById("o2c"),dpr=devicePixelRatio||1;cv.width=cv.clientWidth*dpr;cv.height=cv.clientHeight*dpr;
   const x=cv.getContext("2d");x.scale(dpr,dpr);const W=cv.clientWidth,H=cv.clientHeight;
   x.strokeStyle="#262c36";x.fillStyle="#8b95a5";x.font="10px system-ui";
-  for(const val of [0,.45,.9]){const y=H-6-val*(H-14);x.beginPath();x.moveTo(28,y);x.lineTo(W,y);x.stroke();x.fillText(val.toFixed(2),0,y+3);}
+  for(const val of [0,.5,1]){const y=H-6-val*(H-14);x.beginPath();x.moveTo(28,y);x.lineTo(W,y);x.stroke();x.fillText(Math.round(val*100)+"%",0,y+3);}
   O2K.forEach((k,i)=>{const h=hist[k];if(h.length<2)return;x.strokeStyle=O2C[i];x.lineWidth=2;x.beginPath();
-    h.forEach(([t,val],j)=>{const px=28+(W-28)*(1-(now-t)/60000),py=H-6-Math.min(1,val)*(H-14);j?x.lineTo(px,py):x.moveTo(px,py);});x.stroke();});
+    h.forEach(([t,val],j)=>{const px=28+(W-28)*(1-(now-t)/60000),py=H-6-Math.min(1,val/HMAX[k])*(H-14);j?x.lineTo(px,py):x.moveTo(px,py);});x.stroke();});
 }
 
 /* ======================= Boucle, enregistrement, codes ======================= */
