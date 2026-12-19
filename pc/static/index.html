@@ -56,6 +56,8 @@
   <span id="proto" class="pill"></span>
   <span class="sp"></span>
   <small id="rate"></small>
+  <button id="modeBtn" hidden title="Revenir à l'écran de connexion">⇦ Changer de mode</button>
+  <button id="logsBtn" hidden title="Ouvrir le dossier des trajets enregistrés">📁 Trajets</button>
   <button id="logBtn">● Enregistrer le trajet</button>
 </header>
 
@@ -196,6 +198,7 @@ async function init(){
   document.getElementById("src").textContent = m.source;
   document.getElementById("proto").textContent = m.info?.protocol ? m.info.protocol + (m.info.vin? " · VIN "+m.info.vin:"") : "";
   document.getElementById("o2leg").innerHTML = O2KEYS.map((k,i)=>SUPPORTED.includes(k)?`<i style="background:${O2COL[i]}"></i>${META[k].label}`:"").join("");
+  if(m.desktop){ document.getElementById("modeBtn").hidden=false; document.getElementById("logsBtn").hidden=false; }
   buildGauges();
   const es = new EventSource("/api/stream");
   es.onmessage = e => render(JSON.parse(e.data));
@@ -205,7 +208,15 @@ async function init(){
 document.getElementById("logBtn").onclick = async ()=>{
   const on = document.getElementById("logBtn").classList.contains("rec");
   const r = await (await fetch(on?"/api/log/stop":"/api/log/start",{method:"POST"})).json();
-  if(on && r.file) alert("Trajet enregistré : logs/"+r.file);
+  if(on && r.file) alert("Trajet enregistré : "+(r.dir? r.dir.replace(/[\\/]$/,"")+"\\" : "logs/")+r.file);
+};
+document.getElementById("modeBtn").onclick = async ()=>{
+  if(document.getElementById("logBtn").classList.contains("rec") && !confirm("Un trajet est en cours d'enregistrement. Il sera arrêté et sauvegardé. Continuer ?")) return;
+  await fetch("/api/disconnect",{method:"POST"}); location.href="/";
+};
+document.getElementById("logsBtn").onclick = async ()=>{
+  const r = await (await fetch("/api/open-logs",{method:"POST"})).json();
+  if(!r.ok) alert("Dossier des trajets : "+r.dir);
 };
 document.getElementById("readDtc").onclick = async ()=>{
   const el=document.getElementById("dtcList"), fz=document.getElementById("freeze");

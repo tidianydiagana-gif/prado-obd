@@ -3,7 +3,30 @@
 Tableau de bord OBD-II pour la Toyota Prado 2008 4.0 essence (1GR-FE, V6), sur PC Windows.
 Auteur : Tidiany Alassane Diagana
 
-## 1. Installation (une seule fois)
+## Application Windows (le plus simple)
+
+L'appli s'ouvre dans sa propre fenêtre, sans navigateur, et sans installer Python.
+
+1. Sur GitHub, onglet **Releases** → **Prado OBD – application Windows** → télécharge **`Prado OBD.exe`**.
+2. Double-clique dessus. Au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » :
+   clique sur **Informations complémentaires** → **Exécuter quand même** (l'appli n'est pas signée, c'est normal).
+3. L'écran de démarrage propose :
+   - **Simulation** : pour tout essayer sans voiture ;
+   - **Voiture** : choisis le port COM de l'adaptateur (★ = port qui ressemble à un adaptateur OBD), puis
+     **Se connecter**. Les options avancées permettent de forcer le protocole ou la vitesse.
+4. Dans le tableau de bord : **⇦ Changer de mode** revient à l'écran de démarrage, **📁 Trajets** ouvre le dossier
+   des enregistrements (`Documents\Prado OBD\trajets`).
+
+L'appli utilise WebView2, déjà présent sur Windows 10 et 11 à jour.
+Chaque modification du dossier `pc/` sur GitHub reconstruit automatiquement le `.exe` (onglet **Actions**).
+
+Depuis les sources (avec Python) : `pip install -r requirements-app.txt`, puis double-clic sur `lancer_appli.bat`.
+
+---
+
+## Version navigateur (ancienne méthode)
+
+### 1. Installation (une seule fois)
 
 1. Installer Python 3.10 ou plus récent (https://www.python.org), en cochant **« Add Python to PATH »**.
 2. Ouvrir un terminal dans ce dossier, puis :
@@ -11,12 +34,12 @@ Auteur : Tidiany Alassane Diagana
    pip install -r requirements.txt
    ```
 
-## 2. Tester sans voiture
+### 2. Tester sans voiture
 
 Double-clic sur `lancer_simulation.bat` (ou `python prado_obd.py --sim`), puis ouvrir **http://localhost:5000**.
 La simulation reproduit volontairement un mélange pauvre sur le banc 1 et deux codes défaut, pour voir les alertes.
 
-## 3. Brancher sur la Prado
+### 3. Brancher sur la Prado
 
 **Adaptateur recommandé** : un ELM327 de bonne qualité, en USB ou en Bluetooth classique, par exemple
 **Vgate vLinker FS (USB)**, **vLinker MC+** ou **OBDLink SX / LX**. Évite les clones « ELM327 v1.5 » très bon marché :

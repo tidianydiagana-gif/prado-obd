@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Prado OBD</title>
+<style>
+  :root{--bg:#0e1116;--card:#171b22;--line:#262c36;--txt:#e7ebf0;--mut:#8b95a5;
+        --ok:#3ecf8e;--warn:#f5b84b;--bad:#ef5b5b;--acc:#4ea1ff}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif;
+       display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px}
+  h1{font-size:26px;margin:0 0 4px;font-weight:650}
+  .sub{color:var(--mut);margin:0 0 26px}
+  .wrap{display:grid;grid-template-columns:1fr 1.25fr;gap:18px;width:100%;max-width:900px}
+  @media(max-width:820px){.wrap{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:12px}
+  .card h2{margin:0;font-size:18px} .card p{margin:0;color:var(--mut);font-size:14px}
+  .ico{font-size:34px}
+  label{font-size:13px;color:var(--mut);display:block;margin-bottom:5px}
+  select,input{width:100%;background:#0b0e12;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font:inherit}
+  .row{display:flex;gap:8px} .row select{flex:1}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  button{background:var(--line);color:var(--txt);border:0;border-radius:9px;padding:10px 16px;font:inherit;cursor:pointer}
+  button:hover{background:#323a47} button.pri{background:var(--acc);color:#fff;font-weight:600;padding:12px}
+  button.pri:hover{background:#3b8fec} button:disabled{opacity:.5;cursor:default}
+  details summary{cursor:pointer;color:var(--mut);font-size:13px;margin-bottom:8px}
+  .sp{flex:1}
+  #status{margin-top:20px;max-width:900px;width:100%;min-height:24px;text-align:center}
+  .msg{display:inline-block;padding:10px 16px;border-radius:9px}
+  .msg.wait{background:#15243a;color:#bcd8ff} .msg.err{background:#3d1b1b;color:#ffc2c2;text-align:left}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid #bcd8ff;border-top-color:transparent;border-radius:50%;
+        animation:r 1s linear infinite;vertical-align:-2px;margin-right:8px}
+  @keyframes r{to{transform:rotate(360deg)}}
+  small{color:var(--mut)}
+  .hint{font-size:12px;color:var(--mut)}
+</style>
+</head>
+<body>
+  <h1>🚙 Prado OBD</h1>
+  <p class="sub">Toyota Prado 2008 · 4.0 V6 essence (1GR-FE)</p>
+
+  <div class="wrap">
+    <div class="card">
+      <div class="ico">🧪</div>
+      <h2>Simulation</h2>
+      <p>Pour découvrir l’appli sans voiture. Les données sont fictives, avec un mélange pauvre et deux codes défaut pour voir les alertes.</p>
+      <div class="sp"></div>
+      <button class="pri" id="simBtn">Lancer la simulation</button>
+    </div>
+
+    <div class="card">
+      <div class="ico">🔌</div>
+      <h2>Voiture</h2>
+      <p>Branche l’adaptateur OBD-II sous le volant et mets le contact (ou démarre le moteur).</p>
+      <div>
+        <label for="port">Port de l’adaptateur</label>
+        <div class="row">
+          <select id="port"></select>
+          <button id="refresh" title="Actualiser la liste">↻</button>
+        </div>
+        <div class="hint" id="portHint"></div>
+      </div>
+      <details>
+        <summary>Options avancées</summary>
+        <div class="two">
+          <div>
+            <label for="proto">Protocole</label>
+            <select id="proto">
+              <option value="">Automatique</option>
+              <option value="3">3 – ISO 9141-2</option>
+              <option value="4">4 – KWP2000 (5 bauds)</option>
+              <option value="5">5 – KWP2000 rapide</option>
+              <option value="6">6 – CAN 500k (11 bits)</option>
+              <option value="7">7 – CAN 500k (29 bits)</option>
+            </select>
+          </div>
+          <div>
+            <label for="baud">Vitesse série</label>
+            <select id="baud">
+              <option value="">Automatique</option>
+              <option>38400</option>
+              <option>115200</option>
+              <option>9600</option>
+            </select>
+          </div>
+        </div>
+      </details>
+      <button class="pri" id="carBtn">Se connecter à la voiture</button>
+    </div>
+  </div>
+
+  <div id="status"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = {get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},
+               set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let polling = null;
+
+async function loadPorts(){
+  const sel=$("port"), prev=sel.value||store.get("port")||"";
+  let ports=[];
+  try{ ports = await (await fetch("/api/ports")).json(); }catch(e){}
+  sel.innerHTML = '<option value="">Détection automatique</option>' +
+    ports.map(p=>`<option value="${p.device}">${p.device} – ${p.description||"port série"}${p.likely?" ★":""}</option>`).join("");
+  if([...sel.options].some(o=>o.value===prev)) sel.value=prev;
+  else { const likely=ports.find(p=>p.likely); if(likely) sel.value=likely.device; }
+  $("portHint").textContent = ports.length
+    ? "★ = ressemble à un adaptateur OBD (USB ou Bluetooth)."
+    : "Aucun port trouvé. USB : branche l’adaptateur. Bluetooth : appaire-le d’abord dans Windows (code 1234 ou 0000).";
+}
+
+function show(kind, html){
+  $("status").innerHTML = html ? `<span class="msg ${kind}">${html}</span>` : "";
+}
+function busy(b){ ["simBtn","carBtn","refresh"].forEach(id=>$(id).disabled=b); }
+
+async function connect(cfg){
+  busy(true);
+  show("wait",'<span class="spin"></span>Démarrage…');
+  const r = await (await fetch("/api/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(cfg)})).json();
+  if(r.status==="ok"){ location.href="/"; return; }
+  clearInterval(polling);
+  polling = setInterval(async ()=>{
+    const s = await (await fetch("/api/status")).json();
+    if(s.status==="connecting") show("wait",`<span class="spin"></span>${s.msg} <small>(jusqu’à 30 s)</small> <button id="cancel">Annuler</button>`),
+      $("cancel").onclick=async()=>{clearInterval(polling);await fetch("/api/disconnect",{method:"POST"});show("","");busy(false);};
+    else if(s.status==="ok"){ clearInterval(polling); location.href="/"; }
+    else if(s.status==="error"){ clearInterval(polling); show("err","⚠ "+s.msg); busy(false); }
+  },700);
+}
+
+$("simBtn").onclick = ()=>connect({mode:"sim"});
+$("carBtn").onclick = ()=>{
+  const cfg={mode:"car",port:$("port").value,protocol:$("proto").value,baud:$("baud").value};
+  store.set("port",cfg.port); store.set("proto",cfg.protocol); store.set("baud",cfg.baud);
+  connect(cfg);
+};
+$("refresh").onclick = loadPorts;
+$("proto").value = store.get("proto")||""; $("baud").value = store.get("baud")||"";
+loadPorts();
+</script>
+</body>
+</html>

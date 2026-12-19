@@ -15,6 +15,7 @@ import json
 import math
 import os
 import random
+import sys
 import threading
 import time
 from datetime import datetime
@@ -70,7 +71,13 @@ def decode_dtc(b0, b1):
     return "PCBU"[b0 >> 6] + str((b0 >> 4) & 3) + f"{b0 & 0xF:X}{b1:02X}"
 
 
-LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+# Dossier des fichiers de l'appli (dans le .exe, PyInstaller les extrait dans sys._MEIPASS)
+BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+if getattr(sys, "frozen", False):
+    # Application installée : trajets dans Documents\Prado OBD\trajets
+    LOG_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Prado OBD", "trajets")
+else:
+    LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
 
 
 # ---------------------------------------------------------------------------
@@ -307,19 +314,31 @@ class Engine:
         self._writer = None
         self._fh = None
         self.error = None
+        self.running = True
+
+    def stop(self):
+        self.running = False
+        if self.logging:
+            self.stop_log()
+        conn = getattr(self.src, "conn", None)
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     def start(self):
         threading.Thread(target=self._loop, daemon=True).start()
 
     def _loop(self):
-        while True:
+        while self.running:
             t0 = time.time()
             try:
                 with self.lock:
                     if not self.src.connected():
                         self.error = "Adaptateur non connecté"
                         time.sleep(2)
-                        if hasattr(self.src, "connect"):
+                        if self.running and hasattr(self.src, "connect"):
                             self.src.connect()
                         continue
                     vals = self.src.read()
@@ -357,25 +376,39 @@ class Engine:
 # ---------------------------------------------------------------------------
 # Serveur web
 # ---------------------------------------------------------------------------
-def create_app(engine):
-    here = os.path.dirname(os.path.abspath(__file__))
-    app = Flask(__name__, static_folder=os.path.join(here, "static"))
+def create_app(engine, desktop=False):
+    """engine : un Engine, ou une fonction qui renvoie l'Engine courant (appli bureau)."""
+    E = engine if callable(engine) else (lambda: engine)
+    app = Flask(__name__, static_folder=os.path.join(BASE_DIR, "static"))
+    app.config["DESKTOP"] = desktop
+
+    @app.before_request
+    def need_engine():
+        # Appli bureau : pas encore connecté -> les API de données renvoient une erreur claire
+        if request.path.startswith("/api/") and E() is None and request.endpoint in {
+                "meta", "stream", "dtc", "sim_target", "dtc_clear", "log_start", "log_stop"}:
+            return jsonify({"ok": False, "msg": "Pas connecté"}), 409
 
     @app.get("/")
     def index():
+        if E() is None:
+            return send_from_directory(app.static_folder, "start.html")
         return send_from_directory(app.static_folder, "index.html")
 
     @app.get("/api/meta")
     def meta():
+        engine = E()
         with engine.lock:
             info = engine.src.info() if engine.src.connected() else {}
         return jsonify({"params": META, "supported": engine.src.supported(),
-                        "source": engine.src.name, "info": info})
+                        "source": engine.src.name, "info": info, "desktop": desktop})
 
     @app.get("/api/stream")
     def stream():
+        engine = E()
+
         def gen():
-            while True:
+            while engine.running:
                 payload = {"ts": engine.ts, "values": engine.latest, "alerts": engine.alerts,
                            "rate": engine.rate, "logging": engine.logging, "error": engine.error}
                 yield f"data: {json.dumps(payload)}\n\n"
@@ -385,6 +418,7 @@ def create_app(engine):
 
     @app.get("/api/dtc")
     def dtc():
+        engine = E()
         with engine.lock:
             conf = engine.src.get_dtc()
             pend = [x for x in engine.src.get_pending() if x[0] not in {c for c, _ in conf}]
@@ -397,12 +431,14 @@ def create_app(engine):
 
     @app.post("/api/sim/target")
     def sim_target():
+        engine = E()
         if hasattr(engine.src, "target"):
             engine.src.target = (request.json or {}).get("target")
         return jsonify({"ok": True})
 
     @app.post("/api/dtc/clear")
     def dtc_clear():
+        engine = E()
         if request.json is None or request.json.get("confirm") is not True:
             return jsonify({"ok": False, "msg": "Confirmation requise"}), 400
         with engine.lock:
@@ -411,11 +447,11 @@ def create_app(engine):
 
     @app.post("/api/log/start")
     def log_start():
-        return jsonify({"file": engine.start_log()})
+        return jsonify({"file": E().start_log()})
 
     @app.post("/api/log/stop")
     def log_stop():
-        return jsonify({"file": engine.stop_log()})
+        return jsonify({"file": E().stop_log(), "dir": LOG_DIR})
 
     return app
 
