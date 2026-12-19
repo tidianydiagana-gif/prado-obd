@@ -165,13 +165,63 @@ def free_port():
         return s.getsockname()[1]
 
 
+def error_file():
+    d = os.path.join(os.path.expanduser("~"), "Documents", "Prado OBD")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, "erreur.txt")
+
+
+def fatal(title):
+    """Affiche l'erreur dans une boîte de dialogue Windows et l'écrit dans Documents\\Prado OBD\\erreur.txt."""
+    import traceback
+    detail = traceback.format_exc()
+    path = ""
+    try:
+        path = error_file()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(title + "\n\n" + detail)
+    except Exception:
+        pass
+    msg = (f"{title}\n\nCause probable : le composant Microsoft Edge WebView2 manque ou est cassé. "
+           "Installe-le depuis https://go.microsoft.com/fwlink/p/?LinkId=2124703 puis relance l’appli."
+           f"\n\nDétails enregistrés dans :\n{path}")
+    if sys.platform.startswith("win"):
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, msg, APP_NAME, 0x10)
+    else:
+        print(msg + "\n" + detail)
+
+
+def selftest(out):
+    """Vérifie, sans ouvrir de fenêtre, que tout ce qu'il faut est dans le .exe."""
+    import json
+    res = {}
+    try:
+        import webview  # noqa: F401
+        res["webview"] = "ok"
+        if sys.platform.startswith("win"):
+            from webview.platforms import winforms  # noqa: F401  (charge pythonnet + WebView2)
+            res["winforms"] = "ok"
+    except Exception as e:
+        import traceback
+        res["error"] = f"{type(e).__name__}: {e}"
+        res["trace"] = traceback.format_exc()
+    res["static"] = os.path.exists(os.path.join(core.BASE_DIR, "static", "start.html"))
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(res, f, indent=1)
+
+
 def main():
     p = argparse.ArgumentParser(description="Prado OBD - application de bureau")
     p.add_argument("--sim", action="store_true", help="démarrer directement en simulation")
     p.add_argument("--interval", type=float, default=0.5)
     p.add_argument("--port", type=int, default=0, help="port du serveur interne (0 = libre)")
     p.add_argument("--no-window", action="store_true", help="serveur seul (tests)")
+    p.add_argument("--selftest", metavar="FICHIER", help="vérification du .exe (sans fenêtre)")
     a = p.parse_args()
+    if a.selftest:
+        selftest(a.selftest)
+        return
 
     state = State()
     if a.sim:
@@ -193,16 +243,11 @@ def main():
     else:
         try:
             import webview
-        except ImportError:
-            import webbrowser
-            print("pywebview absent : ouverture dans le navigateur à la place.")
-            webbrowser.open(url)
-            threading.Event().wait()
-            return
-        webview.create_window(APP_NAME, url, width=1320, height=880, min_size=(900, 620),
-                              background_color="#0e1116", text_select=True)
-        webview.start()   # bloque jusqu'à la fermeture de la fenêtre
-
+            webview.create_window(APP_NAME, url, width=1320, height=880, min_size=(900, 620),
+                                  background_color="#0e1116", text_select=True)
+            webview.start(gui="edgechromium" if sys.platform.startswith("win") else None)
+        except Exception:
+            fatal("La fenêtre de l’application n’a pas pu s’ouvrir.")
     state.stop()
     server.shutdown()
 

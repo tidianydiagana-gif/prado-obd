@@ -41,7 +41,19 @@ jobs:
           --name "Prado OBD" --icon prado.ico
           --add-data "static;static"
           --hidden-import serial.tools.list_ports
+          --collect-all webview
+          --collect-all clr_loader
+          --hidden-import clr
           prado_obd_app.py
+
+      - name: Vérification du .exe (fenêtre native disponible ?)
+        shell: bash
+        working-directory: pc
+        run: |
+          ./dist/"Prado OBD.exe" --selftest selftest.json &
+          for i in $(seq 1 30); do [ -s selftest.json ] && break; sleep 2; done
+          cat selftest.json
+          python -c "import json,sys; d=json.load(open('selftest.json')); sys.exit(0 if d.get('winforms')=='ok' and d.get('static') else 1)"
 
       - uses: actions/upload-artifact@v4
         with:
