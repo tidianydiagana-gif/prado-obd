@@ -7,7 +7,7 @@ Auteur : Tidiany Alassane Diagana
 
 L'appli s'ouvre dans sa propre fenêtre, sans navigateur, et sans installer Python.
 
-1. Sur GitHub, onglet **Releases** → **Prado OBD – application Windows** → télécharge **`Prado OBD.exe`**.
+1. Sur GitHub, onglet **Releases** → **Prado OBD – application Windows** → télécharge **`Prado.OBD.exe`**.
 2. Double-clique dessus. Au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » :
    clique sur **Informations complémentaires** → **Exécuter quand même** (l'appli n'est pas signée, c'est normal).
 3. L'écran de démarrage propose :
